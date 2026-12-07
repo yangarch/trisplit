@@ -121,5 +121,35 @@ Both require the ingest bearer token. Successful, suppressed and historical
 notifications cannot be replayed by these endpoints. A process restart recovers
 unfinished model work; it never blindly replays an in-flight notification.
 
+### Diagnose and recover notification failures
+
+Open **알림 상태** from the authenticated dashboard (`/deliveries`). Each failed or
+uncertain delivery shows the activity ID, attempt time, observed failure kind,
+HTTP status, an allowlisted error code and a suggested action. A timeout means no
+response arrived within ten seconds; it does not identify the underlying outage.
+Raw exception messages, webhook URLs, provider response bodies and workout text
+are not persisted in diagnostics.
+
+- Fix malformed payloads, disabled webhooks or channel permissions as indicated.
+- HTTP 429 retains the integer `Retry-After` delay; UI, API and store reject an
+  early retry. No automatic resend is introduced.
+- After checking the actual channel and confirming the message is absent, use
+  **확인 후 다시 보내기**. This queues the
+  saved analysis for delivery; it does not call the model again. The dashboard
+  shows the resulting delivery state.
+- `/api/status` includes bounded `delivery_issues`; authenticated
+  `GET /api/deliveries/ACTIVITY_ID/attempts` returns up to 20 attempts, including
+  failures retained after successful recovery. The existing bearer retry route
+  still requires `confirm_checked=true`.
+
+The additive `coach_delivery_attempts` table is created at startup. An in-flight
+attempt interrupted by a restart becomes `unknown` with cause `interrupted`.
+Older failures without diagnostic records remain explicitly unclassified; their
+causes cannot be reconstructed from the old state alone.
+
+Error codes and rate-limit handling follow the official
+[Slack webhook errors](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/#handling-errors)
+and [Retry-After guidance](https://docs.slack.dev/apis/web-api/rate-limits/#responding-to-rate-limiting-conditions).
+
 See [the consolidation runbook](../../docs/consolidation.md) for quality gates,
 pipeline wiring, legacy shutdown order and rollback.

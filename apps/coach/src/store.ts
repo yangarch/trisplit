@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { WorkoutBundle } from './types/workout';
+import { DeliveryCause, DeliveryResult, deliveryGuidance } from './services/delivery';
 
 export interface Job {
   activity_id: number; payload: string; state: string; attempts: number;
@@ -17,6 +18,13 @@ export interface SwimRecord {
 export interface SwimNote { url: string | null; body: string | null }
 export interface SwimReview {
   activity_id: number; revision: string; state: string; analysis: string | null; attempts: number;
+}
+
+interface DeliveryDiagnosticRow {
+  activity_id: number; state: string; cause: DeliveryCause | null;
+  http_status: number | null; error_code: string | null; retry_after_seconds: number | null;
+  finished_at: string | null; started_at: string | null;
+  id?: number; attempt_id?: number | null; updated_at?: string;
 }
 
 /** Open a COPY of the legacy DB. Existing tables are retained for rollback. */
@@ -43,6 +51,13 @@ export class CoachStore {
           activity_id INTEGER PRIMARY KEY, state TEXT NOT NULL, error TEXT,
           updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS coach_delivery_attempts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, activity_id INTEGER NOT NULL,
+          state TEXT NOT NULL, cause TEXT, http_status INTEGER, error_code TEXT,
+          retry_after_seconds INTEGER, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS delivery_attempt_activity ON coach_delivery_attempts(activity_id,id);
         CREATE TABLE IF NOT EXISTS coach_alerts (
           activity_id INTEGER PRIMARY KEY, state TEXT NOT NULL DEFAULT 'pending'
         );
@@ -77,6 +92,7 @@ export class CoachStore {
       this.db.exec(`UPDATE coach_jobs SET state='pending' WHERE state='analyzing';
         UPDATE swim_note_reviews SET state='pending' WHERE state='analyzing';
         UPDATE coach_alerts SET state='unknown' WHERE state='sending';
+        UPDATE coach_delivery_attempts SET state='unknown',cause='interrupted',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE state='sending';
         UPDATE coach_deliveries SET state='unknown', error='Interrupted during delivery; inspect Slack before retrying'
         WHERE state='sending'`);
     })();
@@ -126,12 +142,51 @@ export class CoachStore {
     return this.db.transaction(() => {
       const a = this.db.prepare(`SELECT a.* FROM activity_analyses a JOIN coach_deliveries d USING(activity_id)
         WHERE d.state='pending' ORDER BY a.activity_date LIMIT 1`).get() as Analysis | undefined;
-      if (a) this.delivery(a.activity_id, 'sending');
+      if (a) {
+        this.delivery(a.activity_id, 'sending');
+        this.db.prepare("INSERT INTO coach_delivery_attempts(activity_id,state) VALUES (?,'sending')").run(a.activity_id);
+      }
       return a;
     })();
   }
-  delivery(id: number, state: string, error: string | null = null): void {
+  private delivery(id: number, state: string, error: string | null = null): void {
     this.db.prepare('UPDATE coach_deliveries SET state=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE activity_id=?').run(state, error, id);
+  }
+  finishDelivery(id: number, result: DeliveryResult): void {
+    this.db.transaction(() => {
+      this.db.prepare(`UPDATE coach_delivery_attempts SET state=?,cause=?,http_status=?,error_code=?,
+        retry_after_seconds=?,finished_at=? WHERE activity_id=? AND state='sending'`)
+        .run(result.state, result.cause, result.httpStatus, result.errorCode, result.retryAfterSeconds,
+          new Date().toISOString(), id);
+      this.delivery(id, result.state, result.state === 'sent' ? null : deliveryGuidance(result).summary);
+    })();
+  }
+  deliveryAttempts(id: number) {
+    const rows = this.db.prepare(`SELECT t.* FROM coach_delivery_attempts t
+      JOIN activity_analyses a ON a.activity_id=t.activity_id
+      WHERE t.activity_id=? AND a.athlete_id=? ORDER BY t.id DESC LIMIT 20`).all(id, this.ownerId) as DeliveryDiagnosticRow[];
+    return rows.map(row => this.describeDelivery(row));
+  }
+  private describeDelivery(row: DeliveryDiagnosticRow) {
+    const cause = row.state === 'sent' ? null : row.cause ?? 'unclassified';
+    const retryAt = row.retry_after_seconds !== null && row.retry_after_seconds !== undefined && row.finished_at
+      ? new Date(Date.parse(row.finished_at) + row.retry_after_seconds * 1000).toISOString() : null;
+    return { ...row, cause, retry_not_before: retryAt,
+      ...(row.state === 'sent'
+        ? {summary:'전송 요청에 정상 응답을 받았습니다.',action:'추가 조치가 필요하지 않습니다.',deliveryCheck:''}
+        : deliveryGuidance({ cause, httpStatus: row.http_status, errorCode: row.error_code })) };
+  }
+  deliveryIssues() {
+    const rows = this.db.prepare(`SELECT d.activity_id,d.state,t.id AS attempt_id,t.cause,t.http_status,
+      t.error_code,t.retry_after_seconds,t.started_at,t.finished_at,d.updated_at
+      FROM coach_deliveries d JOIN activity_analyses a USING(activity_id)
+      LEFT JOIN coach_delivery_attempts t ON t.id=(SELECT max(id) FROM coach_delivery_attempts WHERE activity_id=d.activity_id)
+      WHERE a.athlete_id=? AND d.state IN ('failed','unknown') ORDER BY d.updated_at DESC,d.activity_id LIMIT 100`)
+      .all(this.ownerId) as DeliveryDiagnosticRow[];
+    return rows.map(row => this.describeDelivery(row));
+  }
+  deliveryRetryAt(id: number): string | null {
+    return this.deliveryAttempts(id)[0]?.retry_not_before ?? null;
   }
   nextAlert(): number | undefined {
     return this.db.transaction(() => {
@@ -143,7 +198,12 @@ export class CoachStore {
   alert(id: number, state: string): void {
     this.db.prepare('UPDATE coach_alerts SET state=? WHERE activity_id=?').run(state, id);
   }
-  retry(id: number, kind: 'analysis' | 'delivery'): boolean {
+  retry(id: number, kind: 'analysis' | 'delivery', now = Date.now()): boolean {
+    if (kind === 'delivery') {
+      const retryAt = this.deliveryRetryAt(id);
+      if (retryAt && Date.parse(retryAt) > now) return false;
+      if (!this.db.prepare('SELECT 1 FROM activity_analyses WHERE activity_id=? AND athlete_id=?').get(id, this.ownerId)) return false;
+    }
     const result = kind === 'analysis'
       ? this.db.prepare("UPDATE coach_jobs SET state='pending',attempts=0,next_attempt=0 WHERE activity_id=? AND state='failed'").run(id)
       : this.db.prepare("UPDATE coach_deliveries SET state='pending',error=NULL WHERE activity_id=? AND state IN ('unknown','failed')").run(id);
@@ -251,6 +311,7 @@ export class CoachStore {
       deliveries: this.db.prepare('SELECT state,count(*) AS count FROM coach_deliveries GROUP BY state').all(),
       alerts: this.db.prepare('SELECT state,count(*) AS count FROM coach_alerts GROUP BY state').all(),
       analyses: this.db.prepare('SELECT sport,count(*) AS count FROM activity_analyses GROUP BY sport').all(),
+      delivery_issues: this.deliveryIssues(),
     };
   }
   close(): void { this.db.close(); }

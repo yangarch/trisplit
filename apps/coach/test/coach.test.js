@@ -25,6 +25,7 @@ function bundle(id = 1000000000001, sport = 'swimming') {
   };
 }
 function memory() { return new CoachStore(':memory:', 42); }
+const sent = () => ({state:'sent',cause:null,httpStatus:200,errorCode:null,retryAfterSeconds:null});
 
 test('all three sports accept the shared contract; GPS and future context are rejected', () => {
   for (const sport of ['swimming','running','cycling']) validateBundle(bundle(1,sport));
@@ -95,7 +96,7 @@ test('repeated ingestion and worker ticks produce one model call and one notific
     for(const [id,sport] of [[1,'swimming'],[2,'running'],[3,'cycling']]) {
       assert.equal(store.enqueue(bundle(id,sport)),'queued');assert.equal(store.enqueue(bundle(id,sport)),'already_queued');
     }
-    const worker=new CoachWorker(store,async()=>{calls++;return 'Observed evidence.';},async()=>{sends++;return 'sent';});
+    const worker=new CoachWorker(store,async()=>{calls++;return 'Observed evidence.';},async()=>{sends++;return sent();});
     for(let i=0;i<5;i++) await worker.tick();
     assert.equal(calls,3);assert.equal(sends,3);assert.equal(store.analyses().length,3);
     assert.equal(store.enqueue(bundle(1)),'already_processed');
@@ -107,7 +108,7 @@ test('failed model calls remain unprocessed and page only once; empty output can
   const store=memory();let alerts=0;
   try {
     store.enqueue(bundle(1));
-    const worker=new CoachWorker(store,async()=>{throw new Error('SECRET_REQUEST');},async()=> 'sent',async()=>{alerts++;return 'sent';});
+    const worker=new CoachWorker(store,async()=>{throw new Error('SECRET_REQUEST');},async()=> sent(),async()=>{alerts++;return sent();});
     for(let i=0;i<5;i++) {store.db.prepare('UPDATE coach_jobs SET next_attempt=0').run();await worker.tick();}
     assert.equal(alerts,1);assert.equal(store.analyses().length,0);
     assert.equal(store.db.prepare('SELECT count(*) n FROM processed_activities').get().n,0);
@@ -124,11 +125,11 @@ test('delivery uncertainty is durable across restart and does not automatically 
   const job=store.nextJob();store.save(job,'Saved before delivery',true);store.nextDelivery();store.close();
   store=new CoachStore(file,42);let sends=0;
   try {
-    await new CoachWorker(store,async()=>{throw new Error('must not analyze');},async()=>{sends++;return 'sent';}).tick();
+    await new CoachWorker(store,async()=>{throw new Error('must not analyze');},async()=>{sends++;return sent();}).tick();
     assert.equal(sends,0);assert.equal(store.db.prepare('SELECT state FROM coach_deliveries').get().state,'unknown');
     assert.equal(store.enqueue(bundle(1)),'already_processed');
     assert.equal(store.retry(1,'delivery'),true);
-    await new CoachWorker(store,async()=> '',async()=>{sends++;return 'sent';}).tick();assert.equal(sends,1);
+    await new CoachWorker(store,async()=> '',async()=>{sends++;return sent();}).tick();assert.equal(sends,1);
   } finally {store.close();fs.rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -260,13 +261,13 @@ test('notification errors have explicit failure states and redirects do not leak
   const original=global.fetch;const a={sport:'running',activity_name:'Test',activity_date:'2026-01-01',distance:5000,analysis:'example'};
   try {
     global.fetch=async(_url,opts)=>{assert.equal(opts.redirect,'error');return {ok:false,status:500};};
-    assert.equal(await sendNotification('http://example.invalid',a),'unknown');
-    global.fetch=async()=>({ok:false,status:429});assert.equal(await sendNotification('http://example.invalid',a),'failed');
+    assert.equal((await sendNotification('http://example.invalid',a)).state,'unknown');
+    global.fetch=async()=>({ok:false,status:429});assert.equal((await sendNotification('http://example.invalid',a)).state,'failed');
     global.fetch=async(_url,opts)=>{
       assert.match(JSON.parse(opts.body).text,/<https:\/\/coach.example\/swim-notes\/5\|후기 연결>/);
       return {ok:true};
     };
-    assert.equal(await sendNotification('http://example.invalid',{...a,activity_id:5,sport:'swimming'},'https://coach.example'),'sent');
-    global.fetch=async()=>{throw new Error('timeout');};assert.equal(await sendNotification('http://example.invalid',a),'unknown');
+    assert.equal((await sendNotification('http://example.invalid',{...a,activity_id:5,sport:'swimming'},'https://coach.example')).state,'sent');
+    global.fetch=async()=>{throw new Error('timeout');};assert.equal((await sendNotification('http://example.invalid',a)).state,'unknown');
   } finally {global.fetch=original;}
 });
