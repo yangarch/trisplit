@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 from datetime import datetime, timedelta
 
+from coach_evidence import cycling_evidence
+
 SPORTS = {"cycling", "running", "swimming"}
 LAP_FIELDS = ("id", "name", "distance", "moving_time", "elapsed_time", "average_speed",
               "max_speed", "average_heartrate", "lap_index")
@@ -72,7 +74,7 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
         "start_date_local": when, "is_indoor": bool(row["is_indoor"]),
         "device_name": row.get("device_name"), "total_elevation_gain": finite(row.get("elev_m")),
     }
-    earliest = (datetime.fromisoformat(when) - timedelta(days=28)).isoformat()
+    earliest = (datetime.fromisoformat(when) - timedelta(days=84)).isoformat()
     recent = []
     for r in history:
         date = local_time(r["raw"])
@@ -84,12 +86,16 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
             "average_speed": finite(r.get("average_speed")), "average_heartrate": finite(r.get("average_heartrate")),
             "is_indoor": bool(r["is_indoor"]), "swim_rest_included": bool(r.get("swim_rest_included")),
             "type": r["type"],
+            "name": str(r.get("name") or r["sport"])[:500],
+            "elapsed_time": finite(r.get("elapsed_time")),
+            "device_name": r.get("device_name"),
             "np_computed": finite(r.get("np_computed"))
             if r["sport"] == "cycling" and r.get("device_watts") is True and not power_unreliable(r) else None,
             "pool_length_m": pool_length_m(r.get("pool_length_m")) if r["sport"] == "swimming" else None,
+            "swim_session_type": r.get("swim_session_type") if r["sport"] == "swimming" else None,
         })
     recent.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
-    if len(recent) > 200:
+    if len(recent) > 600:
         raise ValueError("Historical context exceeds contract limit")
     points = sorted(points, key=lambda p: p["point_idx"])
     streams = {}
@@ -101,9 +107,11 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
                 streams[output] = values
     laps = [{k: lap[k] for k in LAP_FIELDS if k in lap} for lap in raw.get("laps", [])] if sport == "swimming" else []
     limitations = ["Training intent, symptoms, weather and recovery are not supplied.",
-                   "History covers the preceding 28 days, strictly before this activity."]
+                   "History covers the preceding 84 days; volume windows use only the last 28 days, strictly before this activity."]
     if sport == "swimming":
-        limitations.append("Lesson/free-swim is unconfirmed; device type may be mislabeled. Pool setting is unknown if pool_length_m is null.")
+        limitations.append("Device type may be mislabeled. Pool setting is unknown if pool_length_m is null.")
+        if not row.get("swim_session_type"):
+            limitations.append("Lesson/free-swim is unconfirmed.")
         if len(laps) <= 1:
             limitations.append("Recorded rest laps unavailable; reconstruction requires complete monotonic streams.")
     if not points:
@@ -116,15 +124,20 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
         for key in list(summary):
             if "watts" in key:
                 summary[key] = None
-    return {
+    bundle = {
         "schema_version": 1, "activity": activity,
+        "history_days": 84,
         "metrics": {**{k: None if bad_power and k != "ftp_watts" else finite(row.get(k))
                        for k in ("np_computed", "intensity_factor", "tss", "ftp_watts")},
                     "ftp_date": str(row["ftp_date"]) if row.get("ftp_date") else None,
                     "swim_rest_included": bool(row.get("swim_rest_included")),
-                    "pool_length_m": pool_length_m(row.get("pool_length_m")) if sport == "swimming" else None},
+                    "pool_length_m": pool_length_m(row.get("pool_length_m")) if sport == "swimming" else None,
+                    "swim_session_type": row.get("swim_session_type") if sport == "swimming" else None},
         "laps": laps, "streams": streams, "recent": recent,
         "stream_summary": summary,
         "provenance": {"pipeline_run": run_id, "exported_at": exported_at,
                        "quality_checked": True, "source": "trisplit-gold", "limitations": limitations},
     }
+    if sport == "cycling" and row.get("device_watts") is True and not bad_power:
+        bundle["cycling"] = cycling_evidence(points, activity["elapsed_time"], finite(row.get("ftp_watts")))
+    return bundle

@@ -27,14 +27,14 @@ def swim_pool_length(row: dict, raw_dir: Path, confirmed: dict) -> float | None:
     if override is not None:
         return pool_length_m(override)
     source_id = (row["raw"].get("_intervals") or {}).get("id")
-    if row["type"] != "Swim" or not isinstance(source_id, str) or not re.fullmatch(r"i\d+", source_id):
+    if not isinstance(source_id, str) or not re.fullmatch(r"i\d+", source_id):
         return None
     day = local_time(row["raw"])[:10]
     try:
         activity = json.loads((raw_dir / f"{day}_{source_id}.json").read_text())
     except FileNotFoundError:
         return None
-    if activity.get("id") == source_id and activity.get("type") == "Swim":
+    if activity.get("id") == source_id and activity.get("type") in ("Swim", "OpenWaterSwim"):
         return pool_length_m(activity.get("pool_length"))
     return None
 
@@ -51,7 +51,7 @@ def main() -> int:
     since = datetime.strptime(args.since, "%Y-%m-%d").date()
     today = datetime.now(ZoneInfo("Asia/Seoul")).date()
     oldest = max(since, today - timedelta(days=14))
-    history_since = oldest - timedelta(days=28)
+    history_since = oldest - timedelta(days=84)
     out = Path(args.out).resolve()
     # Explicit private location; never put the payloads under the served report directory.
     root = Path(os.environ.get("TC_ROOT", Path(__file__).resolve().parents[2])).resolve()
@@ -61,6 +61,11 @@ def main() -> int:
     confirmed = json.loads(overrides.read_text()) if overrides.exists() else {}
     if not isinstance(confirmed, dict) or any(not k.isdecimal() or pool_length_m(v) is None for k, v in confirmed.items()):
         raise ValueError("Pool overrides must map canonical activity IDs to positive lengths in meters")
+    session_file = root / "activities/swimming/session-type-overrides.json"
+    session_types = json.loads(session_file.read_text()) if session_file.exists() else {}
+    if not isinstance(session_types, dict) or any(not k.isdecimal() or v not in ("lesson", "free_swim")
+                                               for k, v in session_types.items()):
+        raise ValueError("Swim session overrides must map canonical IDs to lesson or free_swim")
     raw_dir = root / "activities/intervals/raw"
     from spark_session import get_spark
     spark = get_spark("export-coach")
@@ -85,6 +90,7 @@ def main() -> int:
             r["raw"] = json.loads(r.pop("raw_json"))
             if r["sport"] == "swimming":
                 r["pool_length_m"] = swim_pool_length(r, raw_dir, confirmed)
+                r["swim_session_type"] = session_types.get(str(r["activity_id"]))
         targets = [r for r in rows if oldest <= r["start_date_key"] <= today]
         by_id = defaultdict(list)
         if targets:

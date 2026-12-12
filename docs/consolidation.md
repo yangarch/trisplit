@@ -52,22 +52,30 @@ coach from complete, monotonic streams, using the fingu algorithm. Recorded
 source values are not overwritten by inferred rest exclusion.
 
 Bundles are versioned JSON: canonical activity, selected Gold power metrics and
-FTP anchor/date, strictly preceding 28-day context, observed stream summaries,
-allowlisted swim laps/streams and quality provenance. No GPS coordinates,
+FTP anchor/date, strictly preceding comparison history of up to 84 days, observed stream summaries,
+allowlisted swim laps/streams, bounded cycling power windows and quality provenance. No GPS coordinates,
 descriptions, symptoms, account tokens or raw source JSON are handed to the app
 or model. Missing sensor values remain missing; recognized power dropouts and
 estimated power suppress power-derived coaching metrics. Rest-included swim
 history is labeled and never silently presented as active-swim pace.
 
-The coach summarizes those 28 days in four rolling seven-day windows by sport.
+The coach summarizes the latest 28 days in four rolling seven-day windows by sport.
+Swimming time totals retain separate recording bases, alongside distance and
+counts. Comparison selection can use twelve weeks and prioritizes matching
+recorded workout names. Nearby same-device Zwift records supply temporal
+context and are excluded from independent performance comparisons.
 Historical comparisons use similar session NP and duration for measured cycling,
 activity type and distance for running, and known pool length, matching rest
 inclusion and similar distance for swimming. These comparisons describe recorded
 sessions. They cannot establish physiological recovery or changes in fitness.
+The original swim subtype alone does not establish open-water conditions.
 Pool length comes from the stored Intervals activity or an explicit confirmation
 in the private `$TC_ROOT/activities/swimming/pool-length-overrides.json` map from
 canonical activity ID to length in meters. Confirmations do not change the source
-activity type. Update the coach receiver before deploying the exporter, because
+activity type. Explicit lesson/free-swim confirmations use the private
+`$TC_ROOT/activities/swimming/session-type-overrides.json` map from canonical
+activity ID to `lesson` or `free_swim`. They apply only to the specified activities.
+Update the coach receiver before deploying the exporter, because
 the previous receiver rejects new fields. The updated receiver accepts older bundles.
 
 `export_coach` and `publish_coach` are separate downstream tasks after

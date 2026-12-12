@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from coach_contract import build_bundle, summarize_streams
+from coach_evidence import cycling_evidence
 from export_coach import atomic_json, swim_pool_length
 from publish_coach import publish
 
@@ -60,7 +61,8 @@ class CoachContractTests(unittest.TestCase):
         history=[row(2,'running','2026-01-03T07:00:00Z'),row(3,'cycling','2026-01-05T07:00:00Z'),row(4,'swimming','2025-11-01T07:00:00Z')]
         points=[dict(point_idx=i,time_offset_s=i,distance_m=i,lat=37,lon=127,watts=100) for i in range(3)]
         b=build_bundle(r,raw,history,points,run_id='test',exported_at='2026-01-04T01:00:00Z')
-        self.assertEqual([h['id'] for h in b['recent']], [2])
+        self.assertEqual([h['id'] for h in b['recent']], [2,4])
+        self.assertEqual(b['history_days'],84)
         text=json.dumps(b)
         for word in ['latlng','"lat"','"lon"','description','secret']:
             self.assertNotIn(word,text)
@@ -91,15 +93,45 @@ class CoachContractTests(unittest.TestCase):
             (raw_dir / '2026-01-04_i123.json').write_text(json.dumps({'id':'i123','type':'Swim','pool_length':50}))
             self.assertEqual(swim_pool_length(r, raw_dir, {}), 50)
             r['type'] = 'OpenWaterSwim'
+            self.assertEqual(swim_pool_length(r, raw_dir, {}),50)
+            (raw_dir / '2026-01-04_i123.json').write_text(json.dumps({'id':'i123','type':'OpenWaterSwim'}))
             self.assertIsNone(swim_pool_length(r, raw_dir, {}))
             r['pool_length_m'] = swim_pool_length(r, raw_dir, {'1':25})
+            r['swim_session_type'] = 'lesson'
         past = [dict(row(id, 'cycling', '2026-01-03T07:00:00Z'), np_computed=200,
                      device_watts=measured, power_dropout=dropout)
                 for id, measured, dropout in [(2, True, False), (3, False, False), (4, True, True)]]
         b = build_bundle(r, r['raw'], past, [], run_id='test', exported_at='test')
         self.assertEqual(b['metrics']['pool_length_m'], 25)
+        self.assertEqual(b['metrics']['swim_session_type'], 'lesson')
         self.assertEqual(b['activity']['type'], 'OpenWaterSwim')
         self.assertEqual({h['id']: h['np_computed'] for h in b['recent']}, {2:200, 3:None, 4:None})
+
+    def test_sustained_power_blocks_keep_zero_and_missing_data_distinct(self):
+        points=[dict(time_offset_s=i,watts=250,heartrate=140) for i in range(601)]
+        e=cycling_evidence(points,600,280)
+        self.assertEqual(len(e['sustained_blocks']),1)
+        self.assertEqual(e['sustained_blocks'][0]['power_seconds'],600)
+        for p in points[270:330]:
+            p['watts']=0
+        e=cycling_evidence(points,600,280)
+        self.assertEqual(len(e['sustained_blocks']),2)
+        self.assertEqual(e['time_windows'][0]['power_coverage'],1)
+        self.assertEqual(e['time_windows'][0]['average_watts'],225)
+        for p in points[270:330]:
+            p['watts']=None
+        e=cycling_evidence(points,600,280)
+        self.assertEqual(e['time_windows'][0]['average_watts'],250)
+        self.assertEqual(e['time_windows'][0]['power_coverage'],0.9)
+        gap=cycling_evidence([points[0],points[-1]],600,280)
+        self.assertEqual(gap['sustained_blocks'],[])
+        self.assertIsNone(gap['time_windows'][0]['average_watts'])
+
+    def test_unreliable_power_never_exports_blocks_and_old_history_is_bounded(self):
+        r=row(1,'cycling');r.update(power_dropout=True,ftp_watts=280)
+        b=build_bundle(r,r['raw'],[row(2,'cycling','2025-10-11T07:00:00Z')],[],run_id='test',exported_at='test')
+        self.assertNotIn('cycling',b)
+        self.assertEqual(b['recent'],[])
 
     def test_publisher_retry_after_lost_ack_does_not_duplicate_queued_id(self):
         received=set();calls=[]

@@ -21,6 +21,7 @@ export interface WorkoutActivity extends Omit<StravaActivity, 'average_heartrate
 }
 export interface WorkoutBundle {
   schema_version: 1;
+  history_days?: 28 | 84;
   activity: WorkoutActivity;
   metrics: {
     np_computed: number | null;
@@ -30,6 +31,7 @@ export interface WorkoutBundle {
     ftp_date: string | null;
     swim_rest_included: boolean;
     pool_length_m?: number | null;
+    swim_session_type?: 'lesson' | 'free_swim' | null;
   };
   laps: StravaLap[];
   streams: StravaStreams;
@@ -38,7 +40,15 @@ export interface WorkoutBundle {
     average_speed: number | null; average_heartrate: number | null;
     is_indoor: boolean; swim_rest_included: boolean;
     type?: string; np_computed?: number | null; pool_length_m?: number | null;
+    name?: string; elapsed_time?: number | null; device_name?: string | null;
+    swim_session_type?: 'lesson' | 'free_swim' | null;
   }>;
+  cycling?: {
+    resolution_seconds: 30;
+    block_threshold_watts: number | null;
+    sustained_blocks: PowerWindow[];
+    time_windows: PowerWindow[];
+  };
   stream_summary: Record<string, number | null>;
   provenance: {
     pipeline_run: string;
@@ -47,6 +57,12 @@ export interface WorkoutBundle {
     source: 'trisplit-gold';
     limitations: string[];
   };
+}
+
+export interface PowerWindow {
+  start_seconds: number; end_seconds: number;
+  power_seconds: number; power_coverage: number; average_watts: number | null;
+  heartrate_seconds: number; average_heartrate: number | null;
 }
 
 const SPORTS = new Set(['cycling', 'running', 'swimming']);
@@ -69,7 +85,8 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
       || [a.average_speed,a.max_speed,a.average_heartrate,a.max_heartrate,a.total_elevation_gain]
         .some(n => n !== null && (!Number.isFinite(n) || n < 0))
       || (a.device_name !== null && (typeof a.device_name !== 'string' || a.device_name.length > 500))
-      || !Array.isArray(b.laps) || !Array.isArray(b.recent) || b.recent.length > 200
+      || (b.history_days !== undefined && b.history_days !== 28 && b.history_days !== 84)
+      || !Array.isArray(b.laps) || !Array.isArray(b.recent) || b.recent.length > (b.history_days === 84 ? 600 : 200)
       || !b.streams || !b.metrics || !b.stream_summary
       || b.provenance?.quality_checked !== true || b.provenance.source !== 'trisplit-gold'
       || typeof b.provenance.pipeline_run !== 'string' || !b.provenance.pipeline_run
@@ -85,21 +102,25 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
   if (new Set(b.recent.map(r => r?.id)).size !== b.recent.length
     || b.recent.some(r => !r || !SPORTS.has(r.sport) || typeof r.date !== 'string'
       || !Number.isSafeInteger(r.id) || r.id <= 0 || !Number.isFinite(wallTimeMs(r.date))
-      || wallTimeMs(r.date) < cutoff - 4 * HISTORY_WEEK_MS
+      || wallTimeMs(r.date) < cutoff - (b.history_days ?? 28) / 7 * HISTORY_WEEK_MS
       || ![r.distance, r.moving_time].every(n => Number.isFinite(n) && n >= 0)
       || [r.average_speed,r.average_heartrate].some(n => n !== null && (!Number.isFinite(n) || n < 0))
       || typeof r.is_indoor !== 'boolean' || typeof r.swim_rest_included !== 'boolean'
       || (r.type !== undefined && !TYPES[r.sport].has(r.type))
+      || (r.name !== undefined && (typeof r.name !== 'string' || r.name.length > 500))
+      || (r.device_name != null && (typeof r.device_name !== 'string' || r.device_name.length > 500))
+      || (r.elapsed_time != null && (!Number.isFinite(r.elapsed_time) || r.elapsed_time < 0))
+      || (r.swim_session_type != null && (r.sport !== 'swimming' || !['lesson', 'free_swim'].includes(r.swim_session_type)))
       || !optionalPositive(r.pool_length_m) || (r.pool_length_m != null && r.sport !== 'swimming')
       || (r.np_computed != null && (r.sport !== 'cycling' || !Number.isFinite(r.np_computed) || r.np_computed < 0))
       || r.date >= a.start_date_local! || r.id === a.id)) throw new Error('Invalid historical context');
   // Unknown fields are forbidden, including coordinates, tokens and descriptions.
   const allowed: Record<string, string[]> = {
-    root: ['schema_version', 'activity', 'metrics', 'laps', 'streams', 'recent', 'stream_summary', 'provenance'],
+    root: ['schema_version', 'history_days', 'activity', 'metrics', 'laps', 'streams', 'recent', 'cycling', 'stream_summary', 'provenance'],
     activity: ['id', 'name', 'sport', 'type', 'sport_type', 'distance', 'moving_time', 'elapsed_time',
       'average_speed', 'max_speed', 'average_heartrate', 'max_heartrate', 'start_date_local',
       'is_indoor', 'device_name', 'total_elevation_gain'],
-    metrics: ['np_computed', 'intensity_factor', 'tss', 'ftp_watts', 'ftp_date', 'swim_rest_included', 'pool_length_m'],
+    metrics: ['np_computed', 'intensity_factor', 'tss', 'ftp_watts', 'ftp_date', 'swim_rest_included', 'pool_length_m', 'swim_session_type'],
     provenance: ['pipeline_run', 'exported_at', 'quality_checked', 'source', 'limitations'],
   };
   for (const [part, fields] of Object.entries(allowed)) {
@@ -110,12 +131,42 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
     if (b.metrics[key] !== null && (!Number.isFinite(b.metrics[key]) || b.metrics[key]! < 0)) throw new Error('Invalid metrics');
   if (typeof b.metrics.swim_rest_included !== 'boolean'
       || !optionalPositive(b.metrics.pool_length_m) || (b.metrics.pool_length_m != null && a.sport !== 'swimming')
+      || (b.metrics.swim_session_type != null && (a.sport !== 'swimming' || !['lesson', 'free_swim'].includes(b.metrics.swim_session_type)))
       || (b.metrics.ftp_date !== null && (typeof b.metrics.ftp_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.metrics.ftp_date)))
       || b.provenance.limitations.length > 30 || b.provenance.limitations.some(s => typeof s !== 'string' || s.length > 1000)) throw new Error('Invalid metadata');
   const lapKeys = ['id', 'name', 'distance', 'moving_time', 'elapsed_time', 'average_speed', 'max_speed', 'average_heartrate', 'lap_index'];
-  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'type', 'np_computed', 'pool_length_m'];
+  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'type', 'np_computed', 'pool_length_m', 'name', 'elapsed_time', 'device_name', 'swim_session_type'];
   if (b.laps.some(l => Object.keys(l).some(k => !lapKeys.includes(k)))
       || b.recent.some(r => Object.keys(r).some(k => !recentKeys.includes(k)))
       || Object.entries(b.stream_summary).some(([k, v]) => !/^(recorded_seconds|elapsed_seconds|time_coverage|(first|second)_(watts|heartrate|speed_ms)(_seconds)?)$/.test(k)
         || (v !== null && !Number.isFinite(v)))) throw new Error('Invalid evidence field');
+  if (b.cycling !== undefined) validateCyclingEvidence(b.cycling, a);
+}
+
+function validateCyclingEvidence(c: NonNullable<WorkoutBundle['cycling']>, a: WorkoutActivity): void {
+  const fields = ['resolution_seconds', 'block_threshold_watts', 'sustained_blocks', 'time_windows'];
+  const windowFields = ['start_seconds', 'end_seconds', 'power_seconds', 'power_coverage',
+    'average_watts', 'heartrate_seconds', 'average_heartrate'];
+  if (!c || a.sport !== 'cycling' || Object.keys(c).length !== fields.length || Object.keys(c).some(k => !fields.includes(k))
+    || c.resolution_seconds !== 30 || !optionalPositive(c.block_threshold_watts)
+    || !Array.isArray(c.sustained_blocks) || c.sustained_blocks.length > 32
+    || !Array.isArray(c.time_windows) || c.time_windows.length > 12) throw new Error('Invalid cycling evidence');
+  for (const windows of [c.sustained_blocks, c.time_windows]) {
+    let previousEnd = 0;
+    for (const w of windows) {
+      if (!w || Object.keys(w).length !== windowFields.length || Object.keys(w).some(k => !windowFields.includes(k))
+        || ![w.start_seconds, w.end_seconds, w.power_seconds, w.power_coverage, w.heartrate_seconds]
+          .every(v => Number.isFinite(v) && v >= 0)
+        || w.start_seconds < previousEnd || w.end_seconds <= w.start_seconds || w.end_seconds > a.elapsed_time
+        || w.power_coverage > 1.000001 || w.power_seconds > w.end_seconds - w.start_seconds + 0.000001
+        || w.heartrate_seconds > w.end_seconds - w.start_seconds + 0.000001
+        || (w.average_watts !== null && (!Number.isFinite(w.average_watts) || w.average_watts < 0))
+        || !optionalPositive(w.average_heartrate)
+        || (w.power_seconds === 0) !== (w.average_watts === null)
+        || (w.heartrate_seconds === 0) !== (w.average_heartrate === null)
+        || Math.abs(w.power_coverage - w.power_seconds / (w.end_seconds - w.start_seconds)) > 0.000001)
+        throw new Error('Invalid power window');
+      previousEnd = w.end_seconds;
+    }
+  }
 }

@@ -25,6 +25,28 @@ To validate real, private pipeline output without a worker or model:
 node dist/preview.js /private/path/to/coach-outbox
 ```
 
+To compare a single private bundle with the current prompt, use
+`node dist/replay.js PRIVATE_BUNDLE_JSON PRIVATE_RESULT_JSON`.
+This validates the input and saves the prompt. Add `--analyze` to explicitly call
+the configured Claude model using `ANTHROPIC_API_KEY` and `COACH_MODEL`.
+Results contain personal data and belong outside this public repository.
+Replay uses neither the live store nor the notification worker. Existing output
+files are rejected so a saved comparison cannot be overwritten accidentally.
+
+Daily analysis focuses on relevant observations and compatible comparisons.
+The model selects one or two computed findings using a forced tool schema.
+The application renders their numbers and wording. Optional interpretation and
+one question are length-bounded, and numeric free-form interpretation is omitted.
+The optional `history_days: 84` contract extends comparison history to twelve
+weeks, while volume summaries remain four seven-day windows. Earlier schema-v1
+bundles without the new fields remain accepted. Swim volume preserves separate
+recorded time bases, and an unverified source subtype does not establish the
+physical swimming environment. Measured cycling streams supply bounded time
+windows and approximate sustained-power blocks, computed locally. Those blocks
+describe observed power and do not establish workout targets or completion.
+Nearby same-device virtual rides supply context as possible connected records.
+Notification grouping and a weekly delivery schedule require separate changes.
+
 This validates every bundle and tests repeated queue insertion in an in-memory
 DB. It prints only aggregate counts and never prints the workout payloads.
 

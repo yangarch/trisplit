@@ -7,7 +7,7 @@ const Database = require('better-sqlite3');
 const { CoachStore } = require('../dist/store');
 const { createApp } = require('../dist/app');
 const { CoachWorker, sendNotification } = require('../dist/services/worker');
-const { buildPrompt, swimEvidence } = require('../dist/services/analysis');
+const { buildPrompt, swimEvidence, renderAnalysis } = require('../dist/services/analysis');
 const { validateBundle } = require('../dist/types/workout');
 const { automaticSwim, readDiaryHtml, rankSwims, diaryUrl } = require('../dist/services/swimNotes');
 
@@ -70,6 +70,110 @@ test('cycling compares measured session NP and time only with available heart ra
   const evidence = JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
   assert.deepEqual(evidence.comparable_sessions.map(r => r.id), [1]);
   assert.equal(evidence.recorded_volume_by_7_day_window[0].cycling.sessions, 4);
+});
+
+test('unknown swim environments and unseparated waiting cannot become open-water or active-pace evidence', () => {
+  const b = bundle();
+  b.activity.type = b.activity.sport_type = 'OpenWaterSwim';
+  b.laps = [{id:1,name:'Lap',distance:1000,moving_time:1200,elapsed_time:1200,
+    average_speed:1000/1200,max_speed:1,lap_index:1}];
+  const evidence = JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
+  assert.equal(evidence.swim.environment,'unknown');
+  assert.equal(evidence.swim.swim_seconds,null);
+  assert.equal(evidence.swim.pace_s_per_100m,null);
+  assert.equal(evidence.activity.type,undefined);
+  assert.equal(evidence.activity.average_speed,undefined);
+  b.metrics.pool_length_m=25;
+  b.metrics.swim_session_type='lesson';
+  validateBundle(b);
+  assert.equal(swimEvidence(b).environment,'pool');
+  assert.equal(swimEvidence(b).session_type,'lesson');
+});
+
+test('swim weekly time bases remain separate and older comparison history stays out of volume totals', () => {
+  const b=bundle();b.history_days=84;
+  const swim={sport:'swimming',type:'Swim',distance:1000,moving_time:1200,
+    average_speed:0.8,average_heartrate:null,is_indoor:false,pool_length_m:25};
+  b.metrics.pool_length_m=25;
+  b.recent=[{...swim,id:1,date:'2026-01-03T07:00:00',swim_rest_included:true},
+    {...swim,id:2,date:'2026-01-02T07:00:00',swim_rest_included:false},
+    {...swim,id:3,date:'2025-11-04T07:00:00',swim_rest_included:true}];
+  validateBundle(b);
+  const e=JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
+  assert.equal(e.recorded_volume_by_7_day_window[0].swimming.sessions,2);
+  assert.equal(e.recorded_volume_by_7_day_window[0].swimming.moving_seconds,null);
+  assert.equal(e.recorded_volume_by_7_day_window[0].swimming.rest_included_recorded_seconds,1200);
+  assert.equal(e.recorded_volume_by_7_day_window[0].swimming.other_recorded_moving_seconds,1200);
+  assert.deepEqual(e.comparable_sessions.map(r=>r.id),[1,3]);
+  delete b.history_days;
+  assert.throws(()=>validateBundle(b),/historical context/);
+});
+
+test('nearby Zwift records supply temporal context without becoming an independent comparison', () => {
+  const b=bundle(10,'cycling');b.activity.type=b.activity.sport_type='VirtualRide';
+  b.activity.is_indoor=true;b.activity.device_name='ZWIFT';
+  const ride={id:1,sport:'cycling',type:'VirtualRide',name:'Synthetic workout',date:'2026-01-04T06:29:32',
+    elapsed_time:1800,moving_time:1800,distance:10000,average_speed:5,average_heartrate:140,
+    is_indoor:true,device_name:'ZWIFT',swim_rest_included:false,np_computed:250};
+  b.recent=[ride];validateBundle(b);
+  const e=JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
+  assert.equal(e.preceding_ride.gap_seconds,28);
+  assert.equal(e.preceding_ride.combined_recorded_moving_seconds,3000);
+  assert.deepEqual(e.comparable_sessions,[]);
+  b.recent[0].elapsed_time=1900;
+  assert.equal(JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]).preceding_ride,undefined);
+});
+
+test('same workout names are compared even when the observed performance differs', () => {
+  const b=bundle(10,'cycling');b.activity.name='Threshold 3×12';
+  b.metrics.np_computed=250;
+  b.recent=[{id:1,sport:'cycling',type:'Ride',name:'Threshold 3×12',date:'2026-01-03T07:00:00',
+    moving_time:2400,distance:10000,average_speed:4,average_heartrate:null,
+    is_indoor:false,swim_rest_included:false,np_computed:190}];
+  validateBundle(b);
+  const e=JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
+  assert.deepEqual(e.comparable_sessions.map(r=>r.id),[1]);
+});
+
+test('bounded cycling summaries reject coordinates and impossible window durations', () => {
+  const b=bundle(10,'cycling');
+  b.cycling={resolution_seconds:30,block_threshold_watts:224,sustained_blocks:[],time_windows:[{
+    start_seconds:0,end_seconds:300,power_seconds:270,power_coverage:0.9,
+    average_watts:250,heartrate_seconds:0,average_heartrate:null}]};
+  validateBundle(b);
+  b.cycling.time_windows[0].lat=37;
+  assert.throws(()=>validateBundle(b),/power window/);
+  delete b.cycling.time_windows[0].lat;
+  b.cycling.time_windows[0].power_seconds=400;
+  assert.throws(()=>validateBundle(b),/power window/);
+});
+
+test('power-block evidence cannot be compared with historical whole-session summaries', () => {
+  const b=bundle(10,'cycling');b.metrics.np_computed=250;
+  b.activity.average_heartrate=140;
+  b.recent=[{id:1,sport:'cycling',type:'Ride',date:'2026-01-03T07:00:00',
+    moving_time:1200,distance:10000,average_speed:4,average_heartrate:140,
+    is_indoor:false,swim_rest_included:false,np_computed:250}];
+  b.metrics.ftp_watts=280;
+  b.cycling={resolution_seconds:30,block_threshold_watts:224,time_windows:[],sustained_blocks:[{
+    start_seconds:900,end_seconds:1590,power_seconds:690,power_coverage:1,
+    average_watts:250,heartrate_seconds:690,average_heartrate:160}]};
+  validateBundle(b);
+  const e=JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
+  assert.deepEqual(e.comparable_sessions,[]);
+  assert.equal(e.cycling.sustained_blocks.length,1);
+  assert.match(e.findings.find(f=>f.id==='power_blocks').text,/11분 30초/);
+});
+
+test('analysis output has bounded observations and genuinely optional commentary', () => {
+  const facts=[{id:'one',text:'관측 하나.'},{id:'two',text:'관측 둘.'}];
+  assert.equal(renderAnalysis({observations:['one'],interpretation:null,question:null},facts),'관측 하나.');
+  assert.equal(renderAnalysis({observations:['one','two'],interpretation:'의미.',question:'질문?'},facts),
+    '관측 하나.\n관측 둘.\n의미.\n질문?');
+  for (const observations of [[],['unknown'],['one','one'],['one','two','one']])
+    assert.throws(()=>renderAnalysis({observations,interpretation:null,question:null},facts));
+  assert.throws(()=>renderAnalysis({observations:['one'],interpretation:null},facts));
+  assert.equal(renderAnalysis({observations:['one'],interpretation:'잘못된 15분',question:null},facts),'관측 하나.');
 });
 
 test('legacy analyses from multiple owners and processed-only activities survive migration without resending', () => {
