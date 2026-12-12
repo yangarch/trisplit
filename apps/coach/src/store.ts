@@ -104,7 +104,19 @@ export class CoachStore {
   enqueue(bundle: WorkoutBundle): 'queued' | 'already_processed' | 'already_queued' {
     return this.db.transaction(() => {
       const id = bundle.activity.id;
-      if (this.db.prepare('SELECT 1 FROM processed_activities WHERE activity_id=?').get(id)) return 'already_processed' as const;
+      if (this.db.prepare('SELECT 1 FROM processed_activities WHERE activity_id=?').get(id)) {
+        const previous = this.db.prepare("SELECT payload FROM coach_jobs WHERE activity_id=? AND state='complete'")
+          .get(id) as {payload: string} | undefined;
+        if (previous) {
+          const old: WorkoutBundle = JSON.parse(previous.payload);
+          if ((bundle.history_days ?? 28) >= (old.history_days ?? 28)
+            && Date.parse(bundle.provenance.exported_at) > Date.parse(old.provenance.exported_at)) {
+            this.db.prepare("UPDATE coach_jobs SET payload=? WHERE activity_id=? AND state='complete'")
+              .run(JSON.stringify(bundle), id);
+          }
+        }
+        return 'already_processed' as const;
+      }
       const inserted = this.db.prepare('INSERT OR IGNORE INTO coach_jobs (activity_id,payload) VALUES (?,?)')
         .run(id, JSON.stringify(bundle));
       return inserted.changes ? 'queued' as const : 'already_queued' as const;

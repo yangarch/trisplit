@@ -125,7 +125,12 @@ start a review from the detail screen. Results are separate from the initial
 analysis and the Slack delivery queue.
 
 The worker claims one job at a time. Analysis text, processed history and the
-notification outbox are committed in one SQLite transaction. Model failures
+notification outbox are committed in one SQLite transaction.
+Completed workouts can receive a newer exported evidence payload for subsequent
+private diary reviews. The stored original analysis and delivery state stay
+intact. Older timestamps and shorter-history payloads cannot replace newer
+evidence, and refreshing evidence does not queue another analysis or delivery.
+Model failures
 remain unprocessed and retry with backoff, at most five attempts. One failure
 alert per activity is queued when notifications are enabled. Prompts and API
 errors containing request credentials are never logged.

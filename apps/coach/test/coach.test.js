@@ -208,6 +208,28 @@ test('repeated ingestion and worker ticks produce one model call and one notific
   } finally {store.close();}
 });
 
+test('newer confirmed context refreshes a completed workout without repeating analysis or delivery', async () => {
+  const store=memory();let calls=0,sends=0;
+  try {
+    const original=bundle(1);
+    store.enqueue(original);
+    const worker=new CoachWorker(store,async()=>{calls++;return 'Original analysis';},async()=>{sends++;return sent();});
+    await worker.tick();
+    const updated=structuredClone(original);
+    updated.history_days=84;updated.metrics.pool_length_m=25;updated.metrics.swim_session_type='lesson';
+    updated.provenance.exported_at='2026-01-05T01:00:00Z';
+    assert.equal(store.enqueue(updated),'already_processed');
+    assert.equal(store.swimReviewBundle(1).metrics.swim_session_type,'lesson');
+    assert.equal(store.enqueue(original),'already_processed');
+    const downgrade=structuredClone(original);downgrade.provenance.exported_at='2026-01-06T01:00:00Z';
+    store.enqueue(downgrade);
+    assert.equal(store.swimReviewBundle(1).metrics.pool_length_m,25);
+    await worker.tick();
+    assert.equal(calls,1);assert.equal(sends,1);
+    assert.equal(store.analyses()[0].analysis,'Original analysis');
+  } finally {store.close();}
+});
+
 test('failed model calls remain unprocessed and page only once; empty output cannot become processed', async () => {
   const store=memory();let alerts=0;
   try {
