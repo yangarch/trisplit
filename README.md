@@ -34,7 +34,7 @@ Gold 마트가 94 개 지표에서 같은 숫자를 낸다는 것을 셀 단위�
 | Silver | 정규화, 중복 판정, 두 시계열 소스 통합 | PySpark |
 | Gold | 종목별 지표 · 파워 분석 · 증상×부하 · 현황 모델 18 개 | dbt (`method: session`) |
 | 품질 | 수집량 대비 적재량, 임계값, 스키마, 값 회귀 | dbt test 86 개 |
-| 리포트 | 마크다운(상담 입력) + HTML 두 페이지 — 「지금」(전 종목 현황·최근 운동) · 「기록」(월·연·전체) | Python, 인라인 SVG, nginx |
+| 리포트 | 마크다운(상담 입력) + HTML 세 페이지 — 「흐름」(7일 비교·8주 추세) · 「상세 분석」(파워·증상·피팅·장거리) · 「기록」(월·연·전체) | Python, HTML/SVG, nginx |
 | 운영 | 의존 그래프 · 스케줄 · 이벤트 트리거 · 실패 알림 | Airflow 3 (Docker Compose, 홈서버) |
 
 ## 장거리 힘 배분 복기 (2026-10)
@@ -259,10 +259,12 @@ API 앱이 비활성이 됐다 — 모든 호출이 `403 Application Status Inac
 - 이전 Strava 경로(업로드 웹훅 + 라이덕 분석 조건 대기 + 공유 앱 구독을 nginx `mirror` 로 복제)의
   코드는 `ingest/strava/` · `airflow/webhook/` 에 남겨 두었다.
 
-### 밖에서 보기 — 리포트만, HTTPS + 비밀번호
+### 밖에서 보기 — 공개 리포트만, HTTPS
 
-리포트(:8090)는 LAN 에서 서빙하고, 밖에서는 메인 서버 nginx 가 HTTPS + basic auth 로 앞에 선다
-(`airflow/report/nginx-public.conf.example`). GPS·심박·증상이 들어 있는 페이지라 색인 금지·읽기 전용·IP 당 속도 제한.
+리포트(:8090)는 LAN 에서 서빙하고, 밖에서는 메인 서버 nginx 가 HTTPS 로 앞에 선다
+(`airflow/report/nginx-public.conf.example`). 소유자가 운동·증상·피팅 기록의 공개를 승인한
+경우의 설정이며, `reports/web`에는 공개할 파일만 둔다. Strava의 공개 범위는 자동 적용되지 않는다.
+색인 금지·읽기 전용·IP 당 속도 제한을 유지한다. 운영 적용 여부는 개인 작업 공간의 STATUS.md에서 확인한다.
 Airflow(:8080)는 실행·삭제 권한이 있는 관리 화면이라 열지 않는다.
 
 ### 실패하면 알린다

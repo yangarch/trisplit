@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T12:56:00Z",
+  "title": "Design System: trisplit reports",
+  "extensions": {
+    "breakpoints": [{"name": "report-stack", "value": "640px"}],
+    "motion": [{"name": "link-state", "value": "color 150ms ease-out, background-color 150ms ease-out", "purpose": "Link state feedback only, when reduced motion is not requested."}],
+    "shadows": [{"name": "current-page", "value": "inset 0 -2px var(--s0)", "purpose": "Selected navigation underline."}],
+    "narrative": {"overview": "A quiet training record: clear comparisons, restrained color and evidence that can be read on a phone."}
+  }
+}

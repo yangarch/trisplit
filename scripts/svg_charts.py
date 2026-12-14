@@ -23,9 +23,16 @@ def _fmt(v: float, nd: int = 0) -> str:
 
 
 def _open(w: int, h: int, cls: str) -> str:
+    label = {
+        'power-curve': '구간별 최고 파워: 전 기간과 최근 90일',
+        'zones': '최근 90일 파워 존별 기록 시간과 비율',
+        'durability': '장거리 라이딩의 기록 샘플 4분할 출력',
+        'years': '연도별 종목별 누적 거리',
+        'symptoms': '운동에 연결된 무릎 증상 기록과 피팅 변경 시점',
+    }[cls]
     return (
         f'<svg class="chart {cls}" viewBox="0 0 {w} {h}" '
-        f'preserveAspectRatio="xMidYMid meet" role="img">'
+        f'preserveAspectRatio="xMidYMid meet" role="img" aria-label="{escape(label)}">'
     )
 
 
