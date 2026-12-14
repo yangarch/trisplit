@@ -99,9 +99,7 @@ def main() -> int:
                     f"TSS {r['tss']:.0f}" if r["tss"] is not None else "",
                     f"라이덕 훈련량 {r['riduck_load']}" if r["riduck_load"] is not None else ""] if x)
             elif r["sport"] == "swimming":
-                m = stx.pace(r["pace_s_per_100m"], "100m")
-                if m and r["swim_rest_included"]:
-                    m += " (휴식 포함)"
+                m = stx.swim_pace_label(r)
             else:
                 m = stx.pace(r["pace_s_per_km"], "km")
             d = r["start_date_key"]
@@ -276,14 +274,30 @@ def main() -> int:
             w(f"- 총 활동: **{s['activities']}건**, 거리 **{fmt(s['distance_km']*1000, 0)} m**, "
               f"시간 **{fmt(s['moving_h'])} h**")
         w("")
-        w("> ⚠ 페이스는 헤엄친 시간 기준 — 휴식을 구분하는 기록(가민)만. 애플워치는 휴식을 구분하지 않아 빠진다.")
+        w("> 페이스는 검토된 장비·수집 경로에서 휴식이 구분된 기록만 반영합니다. 거리와 횟수에는 모든 수영 기록을 포함합니다.")
         w("> 강습/자유수영 구분은 없다. 가이드: `activities/swimming/notes-on-pace.md`.")
         w("")
-        w("| 월 | 활동 | 거리 m | 헤엄친 페이스 /100m (반영 기록 수) |")
-        w("|:-:|---:|---:|---:|")
+        w("| 월 | 활동 | 거리 m | 헤엄친 페이스 /100m (반영 기록 수) | 휴식 포함 | 기준 미확인 | 값 확인 필요 |")
+        w("|:-:|---:|---:|---:|---:|---:|---:|")
         for r in sw:
             w(f"| {r['month']} | {r['swims']} | {fmt(r['distance_m'], 0)} | "
-              f"{r['pace_mmss'] or '·'} ({r['swims_rest_separated']}) |")
+              f"{r['pace_mmss'] or '·'} ({r['swims_rest_separated']}) | "
+              f"{r['swims_rest_included']} | {r['swims_unverified']} | {r['swims_invalid']} |")
+        w("")
+
+    review = q("""SELECT collection_source,device_name,swim_measurement_status,count(*) AS records
+      FROM tc.gold.mart_swim_measurement_review
+      GROUP BY collection_source,device_name,swim_measurement_status
+      ORDER BY collection_source,device_name,swim_measurement_status""")
+    if review:
+        w("### 수영 측정 기준 확인")
+        w("")
+        w("| 수집 경로 | 장비 | 상태 | 기록 수 |")
+        w("|---|---|---|---:|")
+        for r in review:
+            device = str(r['device_name'] or '(미기록)').replace('|', '/')
+            label = '측정값 확인 필요' if r['swim_measurement_status'] == 'invalid' else '측정 기준 확인 필요'
+            w(f"| {r['collection_source']} | {device} | {label} | {r['records']} |")
         w("")
 
     # ── 중복 제외 내역 ──

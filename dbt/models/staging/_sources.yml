@@ -54,3 +54,14 @@ sources:
             tests: [not_null]
           - name: loaded_count
             tests: [not_null]
+
+  - name: bronze
+    schema: bronze
+    description: Raw ingestion provenance; source file paths remain inside the data workspace.
+    tables:
+      - name: activities
+        columns:
+          - name: activity_id
+            tests: [unique, not_null]
+          - name: _source_file
+            description: Used internally to identify the collector; never exported to coach bundles.

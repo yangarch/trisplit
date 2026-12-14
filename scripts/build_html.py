@@ -208,8 +208,7 @@ def main() -> int:
                 bits.append(f'훈련량 {r["riduck_load"]}')
             return " · ".join(bits)
         if r["sport"] == "swimming":
-            p = stx.pace(r["pace_s_per_100m"], "100m")
-            return f"{p} (휴식 포함)" if p and r["swim_rest_included"] else p
+            return stx.swim_pace_label(r)
         return stx.pace(r["pace_s_per_km"], "km")
 
     rows_html = []
@@ -236,6 +235,20 @@ def main() -> int:
         w('<div class="note">그 외 ' + ", ".join(
             f"{escape(k)} {n}회" + (f" {km:.1f}km" if km else "") for k, (n, km) in sorted(by.items(), key=lambda x: -x[1][0]))
           + ". ✎ = 증상 로그에 기록한 운동.</div>")
+
+    review = q("""SELECT collection_source,device_name,swim_measurement_status,count(*) AS records
+      FROM tc.gold.mart_swim_measurement_review
+      GROUP BY collection_source,device_name,swim_measurement_status
+      ORDER BY collection_source,device_name,swim_measurement_status""")
+    if review:
+        w('<h2>수영 측정 기준 확인</h2>')
+        w('<p class="note">거리와 횟수는 유지합니다. 아래 기록의 페이스는 기준 확인 후 비교합니다.</p>')
+        review_rows = []
+        for r in review:
+            label = '측정값 확인 필요' if r['swim_measurement_status'] == 'invalid' else '측정 기준 확인 필요'
+            cells = [r['collection_source'], r['device_name'] or '(미기록)', label, str(r['records'])]
+            review_rows.append('<tr>' + ''.join(f'<td>{escape(str(c))}</td>' for c in cells) + '</tr>')
+        w('<div class="card"><table><thead><tr><th>수집 경로</th><th>장비</th><th>상태</th><th>기록 수</th></tr></thead><tbody>' + ''.join(review_rows) + '</tbody></table></div>')
 
     # ── 증상 · 피팅 ── (기록이 있을 때만)
     knee = q("""SELECT ride_date, knee_medial_l, name, setup_since

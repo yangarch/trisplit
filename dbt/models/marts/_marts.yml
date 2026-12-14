@@ -43,7 +43,7 @@ models:
     description: >
       수영 월별 거리가중 평균 페이스 (overview.py 4절 이식).
       Strava 평균속도는 휴식 포함이라 강습/자유수영 분리 없이 추세 파악 용도로만 쓸 것.
-      pace_s_per_100m 은 헤엄친 시간 기준 — 휴식을 구분한 기록만(애플워치 제외). 애플워치만 있는 달은 NULL.
+      pace_s_per_100m 은 헤엄친 시간 기준 — 검토된 장비·수집 경로에서 휴식을 구분한 기록만 반영. 미확인·휴식 포함 기록만 있는 달은 NULL.
     columns:
       - name: month
         tests: [unique, not_null]
@@ -244,3 +244,14 @@ models:
       - name: period_type
         tests:
           - accepted_values: {values: ['month', 'year', 'all']}
+
+  - name: mart_swim_measurement_review
+    description: Source/device measurement review queue. Records remain in distance and session counts.
+    columns:
+      - name: activity_id
+        tests: [unique, not_null]
+      - name: swim_measurement_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: [unverified, invalid]

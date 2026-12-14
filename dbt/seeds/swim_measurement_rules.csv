@@ -1,0 +1,5 @@
+rule_id,collection_source,device_name,time_basis,ratio_threshold,rule_version,evidence
+strava-fr255-v1,strava,Garmin Forerunner 255,rest_separated,0.95,1,Observed device and recorded moving-time separation; docs/swim-measurement.md
+intervals-fr255-v1,intervals,Garmin Forerunner 255,rest_separated,0.95,1,Observed device and recorded moving-time separation; docs/swim-measurement.md
+strava-watch4-v1,strava,Apple Watch Series 4,rest_included,0.95,1,Observed moving-time includes rest; docs/swim-measurement.md
+intervals-watch4-v1,intervals,"Watch4,4",rest_included,0.95,1,Observed moving-time includes rest; docs/swim-measurement.md

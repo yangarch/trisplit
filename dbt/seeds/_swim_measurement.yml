@@ -1,0 +1,33 @@
+version: 2
+
+seeds:
+  - name: swim_measurement_rules
+    description: >
+      Reviewed source/device pairs for recorded swim timing. Exact matches only;
+      new models and collection routes require review. Versioned in Git.
+    tests:
+      - dbt_utils_unique_combination:
+          combination_of_columns: [collection_source, device_name]
+    columns:
+      - name: rule_id
+        tests: [unique, not_null]
+      - name: collection_source
+        tests:
+          - not_null
+          - accepted_values:
+              values: [strava, intervals]
+      - name: device_name
+        tests: [not_null]
+      - name: time_basis
+        tests:
+          - not_null
+          - accepted_values:
+              values: [rest_separated, rest_included]
+      - name: ratio_threshold
+        tests:
+          - not_null
+          - between: {min_value: 0.01, max_value: 0.99}
+      - name: rule_version
+        tests: [not_null]
+      - name: evidence
+        tests: [not_null]

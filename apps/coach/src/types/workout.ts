@@ -1,5 +1,6 @@
 import { StravaActivity, StravaLap, StravaStreams } from './strava';
 
+export type SwimMeasurementStatus = 'rest_separated' | 'rest_included' | 'unverified' | 'invalid';
 export type Sport = 'cycling' | 'running' | 'swimming';
 export const HISTORY_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -30,6 +31,7 @@ export interface WorkoutBundle {
     ftp_watts: number | null;
     ftp_date: string | null;
     swim_rest_included: boolean;
+    swim_measurement_status?: SwimMeasurementStatus;
     pool_length_m?: number | null;
     swim_session_type?: 'lesson' | 'free_swim' | null;
   };
@@ -39,6 +41,7 @@ export interface WorkoutBundle {
     id: number; sport: Sport; date: string; distance: number; moving_time: number;
     average_speed: number | null; average_heartrate: number | null;
     is_indoor: boolean; swim_rest_included: boolean;
+    swim_measurement_status?: SwimMeasurementStatus;
     type?: string; np_computed?: number | null; pool_length_m?: number | null;
     name?: string; elapsed_time?: number | null; device_name?: string | null;
     swim_session_type?: 'lesson' | 'free_swim' | null;
@@ -65,6 +68,7 @@ export interface PowerWindow {
   heartrate_seconds: number; average_heartrate: number | null;
 }
 
+const measurementStatus = (v: unknown) => v === undefined || ['rest_separated','rest_included','unverified','invalid'].includes(v as string);
 const SPORTS = new Set(['cycling', 'running', 'swimming']);
 const optionalPositive = (v: unknown) => v == null || (typeof v === 'number' && Number.isFinite(v) && v > 0);
 const TYPES: Record<Sport, Set<string>> = {
@@ -105,6 +109,7 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
       || wallTimeMs(r.date) < cutoff - (b.history_days ?? 28) / 7 * HISTORY_WEEK_MS
       || ![r.distance, r.moving_time].every(n => Number.isFinite(n) && n >= 0)
       || [r.average_speed,r.average_heartrate].some(n => n !== null && (!Number.isFinite(n) || n < 0))
+      || !measurementStatus(r.swim_measurement_status) || (r.swim_measurement_status !== undefined && r.sport !== 'swimming')
       || typeof r.is_indoor !== 'boolean' || typeof r.swim_rest_included !== 'boolean'
       || (r.type !== undefined && !TYPES[r.sport].has(r.type))
       || (r.name !== undefined && (typeof r.name !== 'string' || r.name.length > 500))
@@ -120,7 +125,7 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
     activity: ['id', 'name', 'sport', 'type', 'sport_type', 'distance', 'moving_time', 'elapsed_time',
       'average_speed', 'max_speed', 'average_heartrate', 'max_heartrate', 'start_date_local',
       'is_indoor', 'device_name', 'total_elevation_gain'],
-    metrics: ['np_computed', 'intensity_factor', 'tss', 'ftp_watts', 'ftp_date', 'swim_rest_included', 'pool_length_m', 'swim_session_type'],
+    metrics: ['np_computed', 'intensity_factor', 'tss', 'ftp_watts', 'ftp_date', 'swim_rest_included', 'swim_measurement_status', 'pool_length_m', 'swim_session_type'],
     provenance: ['pipeline_run', 'exported_at', 'quality_checked', 'source', 'limitations'],
   };
   for (const [part, fields] of Object.entries(allowed)) {
@@ -129,13 +134,15 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
   }
   for (const key of ['np_computed', 'intensity_factor', 'tss', 'ftp_watts'] as const)
     if (b.metrics[key] !== null && (!Number.isFinite(b.metrics[key]) || b.metrics[key]! < 0)) throw new Error('Invalid metrics');
-  if (typeof b.metrics.swim_rest_included !== 'boolean'
+  if (!measurementStatus(b.metrics.swim_measurement_status)
+      || (b.metrics.swim_measurement_status !== undefined && a.sport !== 'swimming')
+      || typeof b.metrics.swim_rest_included !== 'boolean'
       || !optionalPositive(b.metrics.pool_length_m) || (b.metrics.pool_length_m != null && a.sport !== 'swimming')
       || (b.metrics.swim_session_type != null && (a.sport !== 'swimming' || !['lesson', 'free_swim'].includes(b.metrics.swim_session_type)))
       || (b.metrics.ftp_date !== null && (typeof b.metrics.ftp_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.metrics.ftp_date)))
       || b.provenance.limitations.length > 30 || b.provenance.limitations.some(s => typeof s !== 'string' || s.length > 1000)) throw new Error('Invalid metadata');
   const lapKeys = ['id', 'name', 'distance', 'moving_time', 'elapsed_time', 'average_speed', 'max_speed', 'average_heartrate', 'lap_index'];
-  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'type', 'np_computed', 'pool_length_m', 'name', 'elapsed_time', 'device_name', 'swim_session_type'];
+  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'swim_measurement_status', 'type', 'np_computed', 'pool_length_m', 'name', 'elapsed_time', 'device_name', 'swim_session_type'];
   if (b.laps.some(l => Object.keys(l).some(k => !lapKeys.includes(k)))
       || b.recent.some(r => Object.keys(r).some(k => !recentKeys.includes(k)))
       || Object.entries(b.stream_summary).some(([k, v]) => !/^(recorded_seconds|elapsed_seconds|time_coverage|(first|second)_(watts|heartrate|speed_ms)(_seconds)?)$/.test(k)

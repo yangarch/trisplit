@@ -85,6 +85,8 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
             "distance": float(r["distance_km"]) * 1000, "moving_time": float(r["moving_time"]),
             "average_speed": finite(r.get("average_speed")), "average_heartrate": finite(r.get("average_heartrate")),
             "is_indoor": bool(r["is_indoor"]), "swim_rest_included": bool(r.get("swim_rest_included")),
+            **({"swim_measurement_status": r["swim_measurement_status"]}
+               if r["sport"] == "swimming" and r.get("swim_measurement_status") else {}),
             "type": r["type"],
             "name": str(r.get("name") or r["sport"])[:500],
             "elapsed_time": finite(r.get("elapsed_time")),
@@ -109,6 +111,8 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
     limitations = ["Training intent, symptoms, weather and recovery are not supplied.",
                    "History covers the preceding 84 days; volume windows use only the last 28 days, strictly before this activity."]
     if sport == "swimming":
+        if row.get("swim_measurement_status") in ("unverified", "invalid"):
+            limitations.append("Recorded swim measurement basis requires review; do not compare pace or infer active swim time.")
         limitations.append("Device type may be mislabeled. Pool setting is unknown if pool_length_m is null.")
         if not row.get("swim_session_type"):
             limitations.append("Lesson/free-swim is unconfirmed.")
@@ -131,6 +135,8 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
                        for k in ("np_computed", "intensity_factor", "tss", "ftp_watts")},
                     "ftp_date": str(row["ftp_date"]) if row.get("ftp_date") else None,
                     "swim_rest_included": bool(row.get("swim_rest_included")),
+                    **({"swim_measurement_status": row["swim_measurement_status"]}
+                       if sport == "swimming" and row.get("swim_measurement_status") else {}),
                     "pool_length_m": pool_length_m(row.get("pool_length_m")) if sport == "swimming" else None,
                     "swim_session_type": row.get("swim_session_type") if sport == "swimming" else None},
         "laps": laps, "streams": streams, "recent": recent,

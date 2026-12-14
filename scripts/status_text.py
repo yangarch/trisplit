@@ -84,3 +84,13 @@ def pace(seconds: float | None, unit: str) -> str:
         return ""
     m, s = divmod(int(round(seconds)), 60)
     return f"{m}:{s:02d}/{unit}"
+
+
+def swim_pace_label(row) -> str:
+    status = row["swim_measurement_status"]
+    if status == "unverified":
+        return "측정 기준 확인 필요"
+    if status == "invalid":
+        return "측정값 확인 필요"
+    label = pace(row["pace_s_per_100m"], "100m")
+    return label + " (휴식 포함)" if label and status == "rest_included" else label

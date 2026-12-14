@@ -1,7 +1,34 @@
--- 중복으로 판정된 헤드유닛 동시기록을 여기서 걸러낸다.
--- 판정 자체는 Silver 가 했고(세션화 + elapsed_time 최장), 여기서는 필터만 한다.
--- 원본은 silver.activities 에 그대로 남아 있어 근거를 되짚을 수 있다.
-
+-- Deduplication remains in Silver. Measurement rules add a separate comparability gate.
+with provenance as (
+    select a.*,
+        case
+            when b._source_file like '%/intervals/normalized/%' then 'intervals'
+            when b._source_file like '%/strava/raw-gpx/%' then 'strava'
+            else 'unknown'
+        end as collection_source
+    from {{ source('silver', 'activities') }} a
+    left join {{ source('bronze', 'activities') }} b on a.activity_id = b.activity_id
+),
+classified as (
+    select a.*, r.rule_id as swim_measurement_rule_id,
+        r.rule_version as swim_measurement_rule_version,
+        case
+            when a.sport <> 'swimming' then 'not_applicable'
+            when a.moving_time is null or a.elapsed_time is null or a.distance_km is null
+                or a.elapsed_time <= 0 or a.moving_time <= 0 or a.distance_km <= 0
+                or a.moving_time > a.elapsed_time then 'invalid'
+            when r.rule_id is null then 'unverified'
+            when r.time_basis = 'rest_separated'
+                and a.moving_time < r.ratio_threshold * a.elapsed_time then 'rest_separated'
+            when r.time_basis = 'rest_included'
+                and a.moving_time >= r.ratio_threshold * a.elapsed_time then 'rest_included'
+            else 'unverified'
+        end as swim_measurement_status
+    from provenance a
+    left join {{ ref('swim_measurement_rules') }} r
+        on a.sport = 'swimming' and a.collection_source = r.collection_source
+        and a.device_name = r.device_name
+)
 select
     activity_id,
     name,
@@ -34,12 +61,14 @@ select
     suffer_score,
     is_indoor,
     has_gps,
-    -- 수영 기록이 벽에서 쉬는 시간을 따로 구분하지 않았나 — 그러면 "평균 페이스" 가 휴식 포함이다.
-    -- 애플워치는 moving_time = elapsed_time (85건 모두 이동/전체 0.98~1.0), 가민은 헤엄친 시간만(중앙 0.27).
-    -- 애플워치 거리는 레인 카운트라 정확하다 (전부 25m 배수) — 다른 건 시간뿐이다.
-    (sport = 'swimming' and moving_time >= 0.95 * elapsed_time) as swim_rest_included,
+    -- Legacy boolean stays conservative; explicit status distinguishes unknown from recorded rest.
+    (sport = 'swimming' and swim_measurement_status <> 'rest_separated') as swim_rest_included,
+    collection_source,
+    swim_measurement_status,
+    swim_measurement_rule_id,
+    swim_measurement_rule_version,
     commute,
     description
 
-from {{ source('silver', 'activities') }}
+from classified
 where not is_duplicate

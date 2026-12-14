@@ -21,13 +21,14 @@ export function swimEvidence(bundle: WorkoutBundle) {
   const active = swim.reduce((s, l) => s + l.moving_time, 0);
   const lapDistance = swim.reduce((s, l) => s + l.distance, 0);
   const lapSeconds = laps.reduce((s, l) => s + l.moving_time, 0);
-  const separated = reconstructed || (!bundle.metrics.swim_rest_included && rests.length > 0 && lapDistance >= bundle.activity.distance * 0.9
-    && lapDistance <= bundle.activity.distance * 1.1 && lapSeconds <= bundle.activity.elapsed_time * 1.1);
+  const measurementBlocked = ['unverified', 'invalid'].includes(bundle.metrics.swim_measurement_status ?? '');
+  const separated = !measurementBlocked && (reconstructed || (!bundle.metrics.swim_rest_included && rests.length > 0 && lapDistance >= bundle.activity.distance * 0.9
+    && lapDistance <= bundle.activity.distance * 1.1 && lapSeconds <= bundle.activity.elapsed_time * 1.1));
   return {
     environment: bundle.metrics.pool_length_m ? 'pool' : 'unknown',
     pool_length_m: bundle.metrics.pool_length_m ?? null,
     session_type: bundle.metrics.swim_session_type ?? null,
-    timing_basis: reconstructed ? 'stream-derived rest exclusion (estimate)'
+    timing_basis: measurementBlocked ? 'recorded measurement basis requires review' : reconstructed ? 'stream-derived rest exclusion (estimate)'
       : separated ? 'recorded swim and zero-distance rest laps'
         : 'recorded activity time; active swim time unverified',
     rest_count: rests.length || null,
@@ -49,7 +50,7 @@ function recordedWeeks(recent: WorkoutBundle['recent'], cutoff: number) {
     to_local_exclusive: new Date(cutoff - index * HISTORY_WEEK_MS).toISOString().slice(0, 19),
     cycling: empty(), running: empty(),
     swimming: { sessions: 0, distance_m: 0, moving_seconds: null,
-      rest_included_recorded_seconds: 0, other_recorded_moving_seconds: 0 },
+      rest_included_recorded_seconds: 0, other_recorded_moving_seconds: 0, unverified_recorded_seconds: 0 },
   }));
   for (const r of recent) {
     const age = cutoff - wallTimeMs(r.date);
@@ -59,7 +60,8 @@ function recordedWeeks(recent: WorkoutBundle['recent'], cutoff: number) {
     total.distance_m += r.distance;
     if (r.sport === 'swimming') {
       const swim = weeks[Math.ceil(age / HISTORY_WEEK_MS) - 1].swimming;
-      if (r.swim_rest_included) swim.rest_included_recorded_seconds += r.moving_time;
+      if (['unverified','invalid'].includes(r.swim_measurement_status ?? '')) swim.unverified_recorded_seconds += r.moving_time;
+      else if (r.swim_rest_included) swim.rest_included_recorded_seconds += r.moving_time;
       else swim.other_recorded_moving_seconds += r.moving_time;
     } else weeks[Math.ceil(age / HISTORY_WEEK_MS) - 1][r.sport].moving_seconds += r.moving_time;
   }
@@ -75,6 +77,8 @@ function comparableSessions(bundle: WorkoutBundle) {
   return bundle.recent.filter(r => {
     if (r.sport !== a.sport) return false;
     if (a.sport === 'swimming') {
+      if (['unverified','invalid'].includes(metrics.swim_measurement_status ?? '')
+        || ['unverified','invalid'].includes(r.swim_measurement_status ?? '')) return false;
       return metrics.pool_length_m != null && r.pool_length_m === metrics.pool_length_m
         && (metrics.swim_session_type == null || r.swim_session_type === metrics.swim_session_type)
         && r.swim_rest_included === metrics.swim_rest_included
