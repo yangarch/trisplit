@@ -10,3 +10,6 @@ dbt-spark[session]
 # Spark <-> pandas 변환 (dbt-spark session, 검증 스크립트)
 pandas
 pyarrow
+
+# Optional swimming FIT cache in the existing collector.
+-r requirements-fit.txt

@@ -24,7 +24,7 @@
 
 x-airflow-common: &airflow-common
   build: .
-  image: training-companion/airflow:3.3.1
+  image: ${TC_AIRFLOW_IMAGE:-training-companion/airflow:3.3.1}
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     # 비밀번호가 URL 에 그대로 들어간다 — @ : / # % 가 들어가면 SQLAlchemy 가
@@ -56,8 +56,11 @@ x-airflow-common: &airflow-common
     NTFY_TOPIC: ${NTFY_TOPIC:-}
     # intervals.icu 개인 API 키 (ingest/intervals/fetch.py). Garmin → intervals.icu → 여기.
     INTERVALS_API_KEY: ${INTERVALS_API_KEY:-}
+    # Optional original FIT cache/derived swimming sections; activation follows validation.
+    SWIM_FIT_ENABLED: ${SWIM_FIT_ENABLED:-false}
     # Unified coaching is opt-in until legacy DB/history and delivery are verified.
     COACH_EXPORT_ENABLED: ${COACH_EXPORT_ENABLED:-false}
+    COACH_SWIM_SECTIONS_ENABLED: ${COACH_SWIM_SECTIONS_ENABLED:-false}
     COACH_SINCE: ${COACH_SINCE:-}
     COACH_OUTBOX: ${TC_PROJECT_PATH}/reports/coach-outbox
     COACH_API_URL: ${COACH_API_URL:-}

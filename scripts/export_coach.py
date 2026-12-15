@@ -45,6 +45,9 @@ def main() -> int:
     ap.add_argument("--since", default=os.environ.get("COACH_SINCE"))
     ap.add_argument("--out", default=os.environ.get("COACH_OUTBOX"))
     ap.add_argument("--quality-checked", action="store_true", help="Only after dbt test succeeds")
+    ap.add_argument('--swim-sections', action='store_true',
+                    default=os.environ.get('COACH_SWIM_SECTIONS_ENABLED', 'false').lower() == 'true',
+                    help='Include verified bounded FIT section evidence (receiver must support it first)')
     args = ap.parse_args()
     if not args.quality_checked or not args.since or not args.out:
         ap.error("--quality-checked, --since and --out are required")
@@ -67,6 +70,14 @@ def main() -> int:
                                                for k, v in session_types.items()):
         raise ValueError("Swim session overrides must map canonical IDs to lesson or free_swim")
     raw_dir = root / "activities/intervals/raw"
+    section_lookup = None
+    if args.swim_sections:
+        from swim_section_history import SectionCache
+        try:
+            cache_state = json.loads((root / 'activities/intervals/state.json').read_text())
+        except (OSError, ValueError):
+            cache_state = {}
+        section_lookup = SectionCache(root / 'activities/intervals', cache_state).get
     from spark_session import get_spark
     spark = get_spark("export-coach")
     spark.sparkContext.setLogLevel("ERROR")
@@ -102,7 +113,8 @@ def main() -> int:
         exported = datetime.now(timezone.utc).isoformat()
         files = []
         for row in targets:
-            payload = build_bundle(row, row["raw"], rows, by_id[row["activity_id"]], run_id=args.run_id, exported_at=exported)
+            payload = build_bundle(row, row["raw"], rows, by_id[row["activity_id"]], run_id=args.run_id,
+                                   exported_at=exported, swim_section_lookup=section_lookup)
             name = f"{row['activity_id']}.json"
             atomic_json(out / name, payload)
             files.append(name)

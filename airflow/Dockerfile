@@ -33,3 +33,6 @@ RUN pip install --no-cache-dir \
       dbt-core==1.12.5 \
       "dbt-spark[session]" \
       pandas pyarrow
+
+# Keep the existing Spark/dbt dependency layer when adding optional FIT support.
+RUN pip install --no-cache-dir fitparse==1.2.0

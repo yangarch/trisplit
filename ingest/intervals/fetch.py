@@ -30,7 +30,7 @@ intervals.icu 수집기 — Garmin 기록을 intervals.icu 경유로 받아 **�
 API: 개인 키 Basic 인증(username "API_KEY"), 선수 id 자리에 0.
   ⚠️ User-Agent 를 꼭 지정한다 — Python 기본값(Python-urllib)은 Cloudflare 가 1010 으로 막는다.
   한도 하루 5,000 · 15분 2,500. 429 면 Retry-After 만큼 쉬고 한 번 더.
-표준 라이브러리만 사용.
+기본 수집은 표준 라이브러리만 사용. 선택적 FIT 캐시는 fitparse를 사용한다.
 """
 from __future__ import annotations
 
@@ -48,6 +48,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 LAKEHOUSE_DIR = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(LAKEHOUSE_DIR))
+from ingest.intervals import swim_files
+
 TC_ROOT = LAKEHOUSE_DIR.parent
 BASE = TC_ROOT / "activities/intervals"
 RAW_DIR = BASE / "raw"
@@ -104,6 +107,15 @@ def get(path: str) -> object:
                 raise IntervalsMaintenance(f"점검 중 {path}: {body}") from e
             raise IntervalsError(f"HTTP {e.code} {path}: {body}") from e
     raise IntervalsError(f"재시도 실패 {path}")
+
+
+def download_swim_fit(icu_id: str) -> bytes:
+    try:
+        auth = _auth()
+    except IntervalsError as exc:
+        raise swim_files.SwimFileError('credentials_missing', 3600) from exc
+    return swim_files.download_file(API + f'/activity/{icu_id}/file',
+                                    {'Authorization': auth, 'User-Agent': UA})
 
 
 # ---- 변환 ----
@@ -266,13 +278,16 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    swim_files.atomic_write(STATE_PATH, (json.dumps(state, indent=2, ensure_ascii=False) + "\n").encode())
 
 
 # ---- 명령 ----
 
 def cmd_sync(args: argparse.Namespace) -> int:
+    fit_enabled = any(getattr(args, name, False) for name in
+                      ('swim_fit', 'swim_fit_refresh', 'swim_fit_reprocess'))
+    if fit_enabled and getattr(args, 'swim_fit_limit', 10) < 1:
+        raise IntervalsError('swim-fit-limit must be positive')
     for d in (RAW_DIR, NORM_DIR, STREAMS_DIR):
         d.mkdir(parents=True, exist_ok=True)
     state = load_state()
@@ -316,6 +331,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
             lap_versions[a["id"]] = 1
         save_state(state)  # 활동마다 저장 — 중간에 죽어도 받은 것은 다시 받지 않는다
         time.sleep(0.3)
+
+    if fit_enabled:
+        fit_counts = swim_files.sync(
+            acts, STATE_PATH.parent, state, download_swim_fit,
+            limit=getattr(args, 'swim_fit_limit', 10), dry=args.dry,
+            refresh=getattr(args, 'swim_fit_refresh', False),
+            reprocess=getattr(args, 'swim_fit_reprocess', False), save=save_state)
+        print(f"[*] FIT pending={fit_counts['pending']} ready={fit_counts['ready']} failed={fit_counts['failed']}")
 
     state["last_run_at"] = datetime.now(timezone.utc).isoformat()
     if not args.dry:
@@ -362,6 +385,12 @@ def main() -> int:
     s = sub.add_parser("sync", help="컷오버 이후 새로/바뀐 활동 수집")
     s.add_argument("--refresh", action="store_true", help="전부 다시 받기")
     s.add_argument("--dry", action="store_true", help="대상만 출력")
+    s.add_argument('--swim-fit', action='store_true',
+                   default=os.environ.get('SWIM_FIT_ENABLED', 'false').lower() == 'true',
+                   help='선택적 수영 FIT 원본 캐시와 구간 JSON 생성')
+    s.add_argument('--swim-fit-limit', type=int, default=10, help='실행당 FIT 처리 상한 (기본10)')
+    s.add_argument('--swim-fit-reprocess', action='store_true', help='기존 FIT를 다시 파싱 (원본 부재 시 다운로드)')
+    s.add_argument('--swim-fit-refresh', action='store_true', help='상한 내 수영 FIT 원본도 다시 다운로드')
     s.set_defaults(func=cmd_sync)
     sub.add_parser("wellness", help="일별 훈련부하(CTL·ATL·eFTP) 받기").set_defaults(func=cmd_wellness)
     sub.add_parser("status").set_defaults(func=cmd_status)

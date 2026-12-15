@@ -238,6 +238,9 @@ Spark 는 태스크 안에서 local 모드로 뜨고 내려간다 — 상주 클
 
 ### 수집 소스가 바뀌었다 — Strava 에서 intervals.icu 로
 
+선택적 [수영 FIT 원본 캐시](docs/swim-file-cache.md)는 기존 수집기에서 활성화한다.
+기본 비활성 상태이며 영법·길이별 분석에 사용할 원본과 구간 JSON을 개인 데이터 영역에 저장한다.
+
 2026-09-30, Strava 가 Standard 등급 API 를 **유료 구독 전용**으로 바꾸면서(기존 개발자 무료 3개월 종료)
 API 앱이 비활성이 됐다 — 모든 호출이 `403 Application Status Inactive`. 실패 알림으로 그날 바로 알았다.
 

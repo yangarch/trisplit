@@ -42,3 +42,9 @@ apps/coach/.env
 *.sqlite*
 *.backup
 coach-outbox/
+
+# Original workout files and derived private swimming sections
+*.fit
+*.fit.gz
+**/original-files/
+**/swim-sections/

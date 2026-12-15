@@ -1,4 +1,5 @@
 import { StravaActivity, StravaLap, StravaStreams } from './strava';
+import { SwimSections, validateSwimSections } from './swimSections';
 
 export type SwimMeasurementStatus = 'rest_separated' | 'rest_included' | 'unverified' | 'invalid';
 export type Sport = 'cycling' | 'running' | 'swimming';
@@ -52,6 +53,7 @@ export interface WorkoutBundle {
     sustained_blocks: PowerWindow[];
     time_windows: PowerWindow[];
   };
+  swim_sections?: SwimSections;
   stream_summary: Record<string, number | null>;
   provenance: {
     pipeline_run: string;
@@ -121,7 +123,7 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
       || r.date >= a.start_date_local! || r.id === a.id)) throw new Error('Invalid historical context');
   // Unknown fields are forbidden, including coordinates, tokens and descriptions.
   const allowed: Record<string, string[]> = {
-    root: ['schema_version', 'history_days', 'activity', 'metrics', 'laps', 'streams', 'recent', 'cycling', 'stream_summary', 'provenance'],
+    root: ['schema_version', 'history_days', 'activity', 'metrics', 'laps', 'streams', 'recent', 'cycling', 'swim_sections', 'stream_summary', 'provenance'],
     activity: ['id', 'name', 'sport', 'type', 'sport_type', 'distance', 'moving_time', 'elapsed_time',
       'average_speed', 'max_speed', 'average_heartrate', 'max_heartrate', 'start_date_local',
       'is_indoor', 'device_name', 'total_elevation_gain'],
@@ -148,6 +150,7 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
       || Object.entries(b.stream_summary).some(([k, v]) => !/^(recorded_seconds|elapsed_seconds|time_coverage|(first|second)_(watts|heartrate|speed_ms)(_seconds)?)$/.test(k)
         || (v !== null && !Number.isFinite(v)))) throw new Error('Invalid evidence field');
   if (b.cycling !== undefined) validateCyclingEvidence(b.cycling, a);
+  if (b.swim_sections !== undefined) validateSwimSections(b.swim_sections, b);
 }
 
 function validateCyclingEvidence(c: NonNullable<WorkoutBundle['cycling']>, a: WorkoutActivity): void {

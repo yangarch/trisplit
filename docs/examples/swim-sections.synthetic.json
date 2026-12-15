@@ -1,0 +1,31 @@
+{
+  "purpose": "Synthetic design example; not a runtime bundle or captured FIT",
+  "cases": [
+    {
+      "name": "fractional_lengths_with_constant_timestamp",
+      "session": {"start_time": "2000-01-01T00:00:00Z", "pool_length": 25, "pool_length_unit": "metric"},
+      "lengths": [
+        {"message_index": 7, "start_time": "2000-01-01T00:00:00Z", "timestamp": "2000-01-01T00:01:00Z", "total_elapsed_time": 22.25, "total_timer_time": 22.25, "length_type": "active", "swim_stroke": "freestyle", "total_strokes": 12},
+        {"message_index": 8, "start_time": "2000-01-01T00:00:22.250Z", "timestamp": "2000-01-01T00:01:00Z", "total_elapsed_time": 23.75, "total_timer_time": 23.75, "length_type": "active", "swim_stroke": "freestyle", "total_strokes": 13}
+      ],
+      "laps": [{"message_index": 2, "first_length_index": 7, "num_lengths": 2, "start_time": "2000-01-01T00:00:00Z", "total_elapsed_time": 46, "total_timer_time": 46, "total_distance": 50, "swim_stroke": "freestyle"}],
+      "expected": {"length_offsets_s": [0, 22.25], "length_end_offsets_s": [22.25, 46], "parent_lap_indices": [2, 2], "length_distance_origin": "pool_length_inferred", "lap_timer_s": 46}
+    },
+    {
+      "name": "unknown_distance_and_measured_zero",
+      "intervals": [{"start_offset_s": 0, "elapsed_s": 30, "distance_m": null}, {"start_offset_s": 30, "elapsed_s": 20, "distance_m": 0}],
+      "expected": {"preserved_distances_m": [null, 0], "physical_activity": ["unknown", "unknown"], "infer_rest_or_drill": false}
+    },
+    {
+      "name": "heart_rate_gap_and_end_boundary",
+      "window": {"start_offset_s": 0, "elapsed_s": 20},
+      "records": [{"time_offset_s": 0, "heartrate_bpm": 100}, {"time_offset_s": 5, "heartrate_bpm": 120}, {"time_offset_s": 15, "heartrate_bpm": 140}, {"time_offset_s": 20, "heartrate_bpm": 180}],
+      "expected": {"covered_s": 10, "coverage_ratio": 0.5, "time_weighted_avg_bpm": 120, "max_observed_bpm": 140, "exclude_gap_s": [5, 15], "include_end_boundary_sample": false}
+    },
+    {
+      "name": "missing_length_metadata",
+      "lengths": [],
+      "expected": {"stroke_comparison_available": false, "retain_existing_activity_analysis": true}
+    }
+  ]
+}

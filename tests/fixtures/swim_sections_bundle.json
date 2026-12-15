@@ -1,0 +1,244 @@
+{
+  "schema_version": 1,
+  "activity": {
+    "id": 1000000000124,
+    "name": "Synthetic",
+    "sport": "swimming",
+    "type": "Swim",
+    "sport_type": "Swim",
+    "distance": 150.0,
+    "moving_time": 133.25,
+    "elapsed_time": 400.0,
+    "average_speed": null,
+    "max_speed": null,
+    "average_heartrate": null,
+    "max_heartrate": null,
+    "start_date_local": "2000-01-03T09:00:00",
+    "is_indoor": false,
+    "device_name": "Example Watch",
+    "total_elevation_gain": null
+  },
+  "history_days": 84,
+  "metrics": {
+    "np_computed": null,
+    "intensity_factor": null,
+    "tss": null,
+    "ftp_watts": null,
+    "ftp_date": null,
+    "swim_rest_included": false,
+    "swim_measurement_status": "rest_separated",
+    "pool_length_m": 25.0,
+    "swim_session_type": null
+  },
+  "laps": [],
+  "streams": {},
+  "recent": [
+    {
+      "id": 1000000000123,
+      "sport": "swimming",
+      "date": "2000-01-02T09:00:00",
+      "distance": 150.0,
+      "moving_time": 153.25,
+      "average_speed": null,
+      "average_heartrate": null,
+      "is_indoor": false,
+      "swim_rest_included": false,
+      "swim_measurement_status": "rest_separated",
+      "type": "Swim",
+      "name": "Synthetic",
+      "elapsed_time": 400.0,
+      "device_name": "Example Watch",
+      "np_computed": null,
+      "pool_length_m": 25.0,
+      "swim_session_type": null
+    }
+  ],
+  "stream_summary": {
+    "recorded_seconds": 0.0,
+    "elapsed_seconds": 400.0,
+    "time_coverage": 0.0,
+    "first_watts": null,
+    "first_watts_seconds": 0.0,
+    "first_heartrate": null,
+    "first_heartrate_seconds": 0.0,
+    "first_speed_ms": null,
+    "first_speed_ms_seconds": 0.0,
+    "second_watts": null,
+    "second_watts_seconds": 0.0,
+    "second_heartrate": null,
+    "second_heartrate_seconds": 0.0,
+    "second_speed_ms": null,
+    "second_speed_ms_seconds": 0.0
+  },
+  "provenance": {
+    "pipeline_run": "synthetic",
+    "exported_at": "synthetic",
+    "quality_checked": true,
+    "source": "trisplit-gold",
+    "limitations": [
+      "Training intent, symptoms, weather and recovery are not supplied.",
+      "History covers the preceding 84 days; volume windows use only the last 28 days, strictly before this activity.",
+      "Device type may be mislabeled. Pool setting is unknown if pool_length_m is null.",
+      "Lesson/free-swim is unconfirmed.",
+      "Recorded rest laps unavailable; reconstruction requires complete monotonic streams.",
+      "No recorded stream points available."
+    ]
+  },
+  "swim_sections": {
+    "version": 1,
+    "history_days": 84,
+    "context": {
+      "pool_length_m": 25.0,
+      "device_name": "Example Watch",
+      "collection_source": "EXAMPLE_UPLOAD",
+      "measurement_status": "rest_separated",
+      "rest_included": false,
+      "session_type": null
+    },
+    "context_limit": "menu_equipment_start_unconfirmed",
+    "records": [
+      {
+        "id": "lengths-0-25m",
+        "swim_stroke": "freestyle",
+        "distance_m": 25.0,
+        "timing_basis": "native_lap_timer",
+        "distance_basis": "pool_length_inferred",
+        "start_seconds": 0.0,
+        "end_seconds": 20.25,
+        "timer_seconds": 20.25,
+        "average_hr_bpm": 120.51851851851852,
+        "max_hr_bpm": 122.0,
+        "hr_coverage": 1.0
+      },
+      {
+        "id": "lengths-4-5-50m",
+        "swim_stroke": "freestyle",
+        "distance_m": 50.0,
+        "timing_basis": "native_lap_timer",
+        "distance_basis": "pool_length_inferred",
+        "start_seconds": 240.0,
+        "end_seconds": 298.0,
+        "timer_seconds": 58.0,
+        "average_hr_bpm": 126.41379310344827,
+        "max_hr_bpm": 129.0,
+        "hr_coverage": 1.0
+      }
+    ],
+    "reviews": [
+      {
+        "record": {
+          "id": "lengths-3-25m",
+          "swim_stroke": "freestyle",
+          "distance_m": 25.0,
+          "timing_basis": "native_lap_timer",
+          "distance_basis": "pool_length_inferred",
+          "start_seconds": 200.0,
+          "end_seconds": 210.0,
+          "timer_seconds": 10.0,
+          "average_hr_bpm": 120.0,
+          "max_hr_bpm": 120.0,
+          "hr_coverage": 1.0
+        },
+        "reasons": [
+          "short_relative_to_session_peers"
+        ]
+      }
+    ],
+    "comparisons": [
+      {
+        "current_id": "lengths-0-25m",
+        "previous_activity_id": 1000000000123,
+        "previous_date": "2000-01-02T09:00:00",
+        "previous_record": {
+          "id": "lengths-0-25m",
+          "swim_stroke": "freestyle",
+          "distance_m": 25.0,
+          "timing_basis": "native_lap_timer",
+          "distance_basis": "pool_length_inferred",
+          "start_seconds": 0.0,
+          "end_seconds": 24.25,
+          "timer_seconds": 24.25,
+          "average_hr_bpm": 120.76288659793815,
+          "max_hr_bpm": 122.0,
+          "hr_coverage": 1.0
+        },
+        "matching_activity_count": 1
+      },
+      {
+        "current_id": "lengths-4-5-50m",
+        "previous_activity_id": 1000000000123,
+        "previous_date": "2000-01-02T09:00:00",
+        "previous_record": {
+          "id": "lengths-4-5-50m",
+          "swim_stroke": "freestyle",
+          "distance_m": 50.0,
+          "timing_basis": "native_lap_timer",
+          "distance_basis": "pool_length_inferred",
+          "start_seconds": 240.0,
+          "end_seconds": 306.0,
+          "timer_seconds": 66.0,
+          "average_hr_bpm": 126.81818181818181,
+          "max_hr_bpm": 130.0,
+          "hr_coverage": 1.0
+        },
+        "matching_activity_count": 1
+      }
+    ],
+    "repetitions": [
+      {
+        "records": [
+          {
+            "id": "lengths-0-25m",
+            "swim_stroke": "freestyle",
+            "distance_m": 25.0,
+            "timing_basis": "native_lap_timer",
+            "distance_basis": "pool_length_inferred",
+            "start_seconds": 0.0,
+            "end_seconds": 20.25,
+            "timer_seconds": 20.25,
+            "average_hr_bpm": 120.51851851851852,
+            "max_hr_bpm": 122.0,
+            "hr_coverage": 1.0
+          },
+          {
+            "id": "lengths-1-25m",
+            "swim_stroke": "freestyle",
+            "distance_m": 25.0,
+            "timing_basis": "native_lap_timer",
+            "distance_basis": "pool_length_inferred",
+            "start_seconds": 60.0,
+            "end_seconds": 82.0,
+            "timer_seconds": 22.0,
+            "average_hr_bpm": 126.63636363636364,
+            "max_hr_bpm": 128.0,
+            "hr_coverage": 1.0
+          },
+          {
+            "id": "lengths-2-25m",
+            "swim_stroke": "freestyle",
+            "distance_m": 25.0,
+            "timing_basis": "native_lap_timer",
+            "distance_basis": "pool_length_inferred",
+            "start_seconds": 120.0,
+            "end_seconds": 143.0,
+            "timer_seconds": 23.0,
+            "average_hr_bpm": 132.69565217391303,
+            "max_hr_bpm": 134.0,
+            "hr_coverage": 1.0
+          }
+        ]
+      }
+    ],
+    "unmeasured": [
+      {
+        "id": "length-6",
+        "distance_m": null,
+        "start_seconds": 330.0,
+        "end_seconds": 360.0,
+        "average_hr_bpm": 134.0,
+        "max_hr_bpm": 135.0,
+        "hr_coverage": 1.0
+      }
+    ]
+  }
+}

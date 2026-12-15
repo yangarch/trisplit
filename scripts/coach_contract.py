@@ -57,7 +57,8 @@ def summarize_streams(points: list[dict], elapsed: float) -> dict:
     return result
 
 
-def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], *, run_id: str, exported_at: str) -> dict:
+def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], *, run_id: str, exported_at: str,
+                 swim_section_lookup=None) -> dict:
     """row/history are canonical non-duplicate Gold+Silver rows, not raw candidates."""
     sport = row["sport"]
     if sport not in SPORTS or int(raw["id"]) != int(row["activity_id"]):
@@ -146,4 +147,11 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
     }
     if sport == "cycling" and row.get("device_watts") is True and not bad_power:
         bundle["cycling"] = cycling_evidence(points, activity["elapsed_time"], finite(row.get("ftp_watts")))
+    if sport == 'swimming' and swim_section_lookup is not None:
+        from swim_section_history import build_sections
+        # Use only rows that survived the same strict historical contract filter.
+        ids = {r['id'] for r in recent}
+        sections = build_sections(row, [r for r in history if int(r['activity_id']) in ids], swim_section_lookup)
+        if sections is not None:
+            bundle['swim_sections'] = sections
     return bundle
