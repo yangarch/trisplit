@@ -35,8 +35,16 @@ files are rejected so a saved comparison cannot be overwritten accidentally.
 
 Daily analysis focuses on relevant observations and compatible comparisons.
 The model selects one or two computed findings using a forced tool schema.
-The application renders their numbers and wording. Optional interpretation and
-one question are length-bounded, and numeric free-form interpretation is omitted.
+The message presents its evidence-referenced interpretation directly. An
+interpretation is required. Available comparisons must contribute to it, while
+a follow-up action and question are optional. References must identify available
+computed findings, and a fact-only response fails validation. Interpretation
+keeps numbers, unit conversions and rounding. Numerical and semantic accuracy
+are reviewed against actual inputs during private replay, alongside the automated
+schema and reference checks.
+Swimming context includes the previous compatible session and up to eight
+same-pool-length, same-device, same-time-basis records. Selection retains shorter
+and longer sessions so their recorded volume remains visible in the baseline.
 The optional `history_days: 84` contract extends comparison history to twelve
 weeks, while volume summaries remain four seven-day windows. Earlier schema-v1
 bundles without the new fields remain accepted. Swim volume preserves separate

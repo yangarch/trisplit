@@ -165,15 +165,55 @@ test('power-block evidence cannot be compared with historical whole-session summ
   assert.match(e.findings.find(f=>f.id==='power_blocks').text,/11분 30초/);
 });
 
-test('analysis output has bounded observations and genuinely optional commentary', () => {
-  const facts=[{id:'one',text:'관측 하나.'},{id:'two',text:'관측 둘.'}];
-  assert.equal(renderAnalysis({observations:['one'],interpretation:null,question:null},facts),'관측 하나.');
-  assert.equal(renderAnalysis({observations:['one','two'],interpretation:'의미.',question:'질문?'},facts),
-    '관측 하나.\n관측 둘.\n의미.\n질문?');
+test('a notification needs an interpretation and retains supported numbers in it', () => {
+  const facts=[{id:'one',text:'거리는 650m입니다.'},{id:'two',text:'이전 거리는 775m입니다. 차이는 125m입니다.'}];
+  const input={observations:['one'],interpretation:{text:'이전 775m보다 125m 줄어 이번 기록의 수영량이 작습니다.',
+    evidence_ids:['one','two']},next_step:null,question:null};
+  assert.equal(renderAnalysis(input,facts),'이전 775m보다 125m 줄어 이번 기록의 수영량이 작습니다.');
   for (const observations of [[],['unknown'],['one','one'],['one','two','one']])
-    assert.throws(()=>renderAnalysis({observations,interpretation:null,question:null},facts));
-  assert.throws(()=>renderAnalysis({observations:['one'],interpretation:null},facts));
-  assert.equal(renderAnalysis({observations:['one'],interpretation:'잘못된 15분',question:null},facts),'관측 하나.');
+    assert.throws(()=>renderAnalysis({...input,observations},facts));
+  assert.throws(()=>renderAnalysis({...input,interpretation:null,question:'강습인가요?'},facts));
+  assert.throws(()=>renderAnalysis({...input,interpretation:{text:'의미.',evidence_ids:['missing']}},facts));
+  assert.throws(()=>renderAnalysis({...input,next_step:{text:'후속 행동.',evidence_ids:['missing']}},facts));
+  const ratioFacts=[{id:'summary',text:'기록된 비중은 29.3%입니다.'}];
+  assert.match(renderAnalysis({observations:['summary'],interpretation:{text:'가장 긴 대기가 전체의 약 29%입니다.',
+    evidence_ids:['summary']},next_step:null,question:null},ratioFacts),/약 29%/);
+  const timeFacts=[{id:'summary',text:'전체 시간이 5분 54초 짧아졌습니다.'}];
+  assert.match(renderAnalysis({observations:['summary'],interpretation:{text:'세션이 약 6분 짧아졌습니다.',
+    evidence_ids:['summary']},next_step:null,question:null},timeFacts),/약 6분/);
+});
+
+test('available historical context must contribute to the interpretation', () => {
+  const facts=[{id:'summary',text:'650m 기록입니다.'},{id:'swim_comparison',text:'직전 775m보다 125m 적습니다.'}];
+  const input={observations:['summary'],interpretation:{text:'수영 기록이 저장됐습니다.',evidence_ids:['summary']},next_step:null,question:null};
+  assert.throws(()=>renderAnalysis(input,facts),/Missing historical interpretation/);
+  input.interpretation={text:'직전보다 125m 적어 수영량이 작아진 기록입니다.',evidence_ids:['swim_comparison']};
+  assert.match(renderAnalysis(input,facts),/125m/);
+});
+
+test('swim baseline selection uses compatible measurement conditions without filtering out longer sessions', () => {
+  const b=bundle(10);b.activity.distance=650;b.activity.moving_time=720;b.activity.elapsed_time=2652;
+  b.activity.device_name='Synthetic Watch';b.metrics.pool_length_m=25;b.metrics.swim_rest_included=false;
+  b.metrics.swim_measurement_status='rest_separated';
+  const swim={sport:'swimming',type:'Swim',moving_time:960,elapsed_time:3006,
+    average_speed:null,average_heartrate:null,is_indoor:false,pool_length_m:25,
+    device_name:'Synthetic Watch',swim_rest_included:false,swim_measurement_status:'rest_separated'};
+  b.recent=[{...swim,id:1,date:'2026-01-03T07:00:00',distance:775},
+    {...swim,id:2,date:'2026-01-02T07:00:00',distance:850},
+    {...swim,id:3,date:'2026-01-01T07:00:00',distance:750},
+    {...swim,id:4,date:'2026-01-03T08:00:00',distance:2000,swim_measurement_status:'unverified'},
+    {...swim,id:5,date:'2026-01-02T08:00:00',distance:3000,device_name:'Other Watch'},
+    {...swim,id:6,date:'2026-01-01T08:00:00',distance:4000,pool_length_m:50}];
+  validateBundle(b);
+  const e=JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
+  const baseline=e.findings.find(f=>f.id==='swim_baseline').text;
+  assert.match(baseline,/3건/);assert.match(baseline,/750~850m/);assert.match(baseline,/중앙값 775m/);
+  const comparison=e.findings.find(f=>f.id==='swim_comparison').text;
+  assert.match(comparison,/125m\(16\.1%\) 감소/);assert.match(comparison,/5분 54초 단축/);
+  assert.ok(e.findings.some(f=>f.id==='swim_moving_comparison'));
+  b.metrics.swim_measurement_status='unverified';
+  const blocked=JSON.parse(buildPrompt(b).split('\n관측 자료 JSON:\n')[1]);
+  assert.ok(!blocked.findings.some(f=>f.id==='swim_baseline'));
 });
 
 test('legacy analyses from multiple owners and processed-only activities survive migration without resending', () => {

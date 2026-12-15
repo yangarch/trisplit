@@ -28,6 +28,7 @@ async function main(): Promise<void> {
 void main().catch((error: unknown) => {
   const safeMessages = ['Invalid structured analysis', 'Missing structured analysis', 'Incomplete analysis',
     'Invalid structured observations', 'Invalid structured interpretation', 'Invalid structured question',
+    'Missing historical interpretation',
     'Output already exists', 'Missing ANTHROPIC_API_KEY'];
   const detail = error instanceof Error && safeMessages.includes(error.message) ? error.message : 'details withheld';
   const status = error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : null;
