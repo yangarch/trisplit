@@ -219,6 +219,8 @@ def main() -> int:
     ap.add_argument("--out", default=str(LAKEHOUSE.parent / "reports/index.html"))
     args = ap.parse_args()
 
+    from check_report_copy import require_review
+    require_review()
     from spark_session import get_spark
     spark = get_spark("build-html")
     spark.sparkContext.setLogLevel("ERROR")

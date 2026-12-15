@@ -26,3 +26,10 @@ Tests must not call paid models or send external notifications. Private staging
 may export real bundles and migrate DB copies with processing disabled.
 Keep old repositories and DBs intact until migration and single-sender cutover
 are verified; do not archive an active sender or merge personal data into Git.
+
+Homepage copy is checked by `python3 scripts/check_report_copy.py`, by the
+Python test suite and before `build_html.py` reads Spark data. Contrast and
+qualification patterns require review: delete a redundant explanation; retain
+a necessary distinction only with its exact literal and a reason in
+`config/report_copy_reviews.json`. Check the information the reader needs;
+tests must not require an unnecessary disclaimer sentence verbatim.

@@ -78,7 +78,8 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn('<script>',body)
         self.assertIn('&lt;script&gt;',body)
         self.assertIn('오늘은 진행 중',body)
-        self.assertIn('현재 증상 여부를 뜻하지 않습니다',body)
+        self.assertIn('2026-09-12',body)
+        self.assertIn('93일 전',body)
         tags=Structure(''.join(head('Synthetic report','now','synthetic'))+body).tags
         self.assertTrue(any(t=='html' and a.get('lang')=='ko' for t,a in tags))
         self.assertTrue(any(t=='main' for t,a in tags))

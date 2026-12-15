@@ -91,7 +91,7 @@ def comparison(data):
             f'<p class="section-intro">{period_label(now["start"], now["end"])}'
             f' <span class="muted">/ 직전 {period_label(prev["start"], prev["end"])}</span></p>'
             '<div class="comparison">' + ''.join(rows) + '</div>'
-            '<p class="caption">사이클·수영·러닝 기준. 기록 전체시간은 휴식·정차를 포함하며 실운동시간과 다릅니다. '
+            '<p class="caption">사이클·수영·러닝 기준. 기록 전체시간은 휴식·정차를 포함합니다. '
             '같은 날 나뉜 파일은 각각 1건, 운동한 날은 1일로 셉니다. 시간은 분 단위로 반올림하며 오늘은 진행 중입니다.</p></section>')
 
 
@@ -122,7 +122,7 @@ def trend(data):
     return ('<section aria-labelledby="trend-title"><h2 id="trend-title">최근 8주의 흐름</h2>'
             '<p class="section-intro">기록 전체시간과 운동한 날</p>'
             f'<div class="legend">{legend}</div><ol class="weeks">{"".join(items)}</ol>'
-            '<p class="caption">오늘을 끝으로 7일씩 나눈 구간입니다. 막대 길이는 같은 시간 척도이며, 요일별 주간 집계와 다릅니다.</p>'
+            '<p class="caption">오늘을 끝으로 7일씩 나눈 구간입니다.</p>'
             '<details><summary>종목별 시간 수치 보기</summary>'
             f'<ul class="detail-list">{"".join(details)}</ul></details></section>')
 
@@ -151,13 +151,12 @@ def sport_context(data):
             measured = [r for r in a if r.get('tss') is not None]
             if measured:
                 notes.append(f'파워 기반 TSS 합 {sum(r["tss"] for r in measured):.0f} · {len(measured)}/{len(a)}건 산출')
-            notes.append('실내 가상거리는 야외 거리와 같은 운동량을 뜻하지 않습니다.')
         elif s == 'swimming' and a:
             separated = sum(r.get('swim_measurement_status') == 'rest_separated' for r in a)
             included = sum(r.get('swim_measurement_status') == 'rest_included' for r in a)
             unverified = len(a) - separated - included
             notes.append(f'휴식 분리 {separated}건 · 휴식 포함 {included}건' + (f' · 기준 확인 {unverified}건' if unverified else ''))
-            notes.append('시간 기준·강습 여부가 다른 기록은 평균 페이스로 합치지 않습니다.')
+            notes.append('페이스 비교 기준: 같은 시간 처리와 강습 여부.')
         elif s == 'running' and not a:
             recent = [r for r in data['rows'] if r['sport'] == s]
             if recent:
@@ -213,14 +212,14 @@ def context(data, fitness, knee, today):
     fit = max(fitness, key=lambda r: day(r['fitness_date']), default=None)
     notes = []
     if fit and fit.get('ctl') is not None and fit.get('atl') is not None:
-        notes.append(f'훈련부하 자료 {day(fit["fitness_date"]).isoformat()} 기준: CTL {fit["ctl"]:.0f} · ATL {fit["atl"]:.0f}. 회복 상태를 직접 측정한 값은 아닙니다.')
+        notes.append(f'훈련부하 자료 {day(fit["fitness_date"]).isoformat()} 기준: CTL {fit["ctl"]:.0f} · ATL {fit["atl"]:.0f}.')
     else:
-        notes.append('훈련부하 자료가 없습니다. 운동량 비교에는 활동 기록을 사용했습니다.')
+        notes.append('훈련부하 자료가 없습니다.')
     if knee:
         age = (today - day(knee['ride_date'])).days
-        notes.append(f'무릎 증상 연결 기록 {day(knee["ride_date"]).isoformat()} ({age}일 전). 현재 증상 여부를 뜻하지 않습니다. 상세 분석에서 기록 범위를 확인하세요.')
+        notes.append(f'무릎 증상 연결 기록 {day(knee["ride_date"]).isoformat()} ({age}일 전).')
     else:
-        notes.append('운동에 연결된 무릎 증상 기록이 없습니다. 미기록은 무증상과 다릅니다.')
+        notes.append('운동에 연결된 무릎 증상 기록이 없습니다.')
     recent = data['previous']['rows'] + data['current']['rows']
     unknown = sum(r['sport']=='swimming' and r.get('swim_measurement_status') not in ('rest_separated','rest_included') for r in recent)
     if unknown:
