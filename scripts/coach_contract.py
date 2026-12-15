@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime, timedelta
 
 from coach_evidence import cycling_evidence
@@ -58,7 +59,7 @@ def summarize_streams(points: list[dict], elapsed: float) -> dict:
 
 
 def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], *, run_id: str, exported_at: str,
-                 swim_section_lookup=None) -> dict:
+                 swim_section_lookup=None, cycling_sections=None) -> dict:
     """row/history are canonical non-duplicate Gold+Silver rows, not raw candidates."""
     sport = row["sport"]
     if sport not in SPORTS or int(raw["id"]) != int(row["activity_id"]):
@@ -121,6 +122,12 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
             limitations.append("Recorded rest laps unavailable; reconstruction requires complete monotonic streams.")
     if not points:
         limitations.append("No recorded stream points available.")
+    if cycling_sections is not None:
+        for recent_row in recent:
+            original = next((r for r in history if int(r['activity_id']) == recent_row['id']), None)
+            src = ((original or {}).get('raw', {}).get('_intervals') or {}).get('source')
+            if recent_row['sport'] == 'cycling' and isinstance(src, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,64}', src):
+                recent_row['collection_source'] = src
     bad_power = power_unreliable(row)
     if sport == "cycling" and bad_power:
         limitations.append("Power dropout flagged or power is estimated; power-derived metrics and half-power comparisons withheld.")
@@ -154,4 +161,6 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
         sections = build_sections(row, [r for r in history if int(r['activity_id']) in ids], swim_section_lookup)
         if sections is not None:
             bundle['swim_sections'] = sections
+    if sport == 'cycling' and cycling_sections is not None:
+        bundle['cycling_sections'] = cycling_sections
     return bundle

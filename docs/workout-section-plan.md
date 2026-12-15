@@ -1,6 +1,6 @@
 # 운동 내부 구간 분석 — 단계별 구현
 
-상태: 수영1~4단계 구현과5단계 검증·전환 절차 정리. 설치별 실제 운영 상태는 개인 작업 공간의 STATUS.md와 ops/project-consolidation-plan.md에서 확인한다.
+상태: 수영1~5단계, 자전거6~7단계와 선택적 코치 연결 구현. 설치별 실제 운영 상태는 개인 작업 공간의 STATUS.md와 ops/project-consolidation-plan.md에서 확인한다.
 
 목표는 이번 운동의 주요 노력 구간을 찾아 같은 조건의 과거 구간과 비교하는 것이다.
 전체 운동 요약에 구간 근거를 추가한다. 실제 사용자 데이터와 확인 결과는 개인 작업 공간에 둔다.
@@ -25,6 +25,9 @@
 3번은 `scripts/swim_sections.py`에 구현하고 선택적 캐시에 연결했다.
 후보·검토 규칙과 반복/심박 기준은 [수영 구간 근거](swim-section-evidence.md)에 정리했다.
 4번의 과거 비교와 수신/생산자 계약은 [수영 구간 전달](swim-section-handoff.md)에 정리했다.
+6번은 `scripts/cycling_sections.py`와 기존 백업을 읽는 `scripts/review_cycling_sections.py`에 구현했다.
+짧은 실내 기록, 파워 노력/지속 출력/후속 저출력과 업힐의 기준은 [자전거 구간 근거](cycling-section-evidence.md)에 정리했다.
+7번의 경로 기반 비교와 exporter/코치 계약은 [자전거 구간 전달](cycling-section-handoff.md)에 정리했다.
 파서는 바이너리 디코딩과 구간 정규화를 분리해 합성 메시지로 경계 조건을 검사한다.
 현재 문서의 예시는 파서 입력/출력 설계용이며 코치가 받는 운영 계약은 아니다.
 
@@ -64,5 +67,5 @@ dbt 모델을 변경하면 해당 dbt 검사도 수행한다. 검사는 유료 �
 - [수영 구간 데이터 명세 초안](swim-section-contract.md)
 - [합성 메시지 예시](examples/swim-sections.synthetic.json)
 
-이어서6~7번 자전거 구간/세그먼트 확장을 진행한다.
+코드의6~7단계와 선택적 코치 연결을 구현했다. 외부 이름 있는 세그먼트 등록은 포함하지 않는다.
 새 설치의 모델·알림 활성화는5번 검증과 해당 데이터 전송 동의를 확인한 뒤 수행한다.

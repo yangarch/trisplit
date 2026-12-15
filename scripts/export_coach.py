@@ -48,6 +48,9 @@ def main() -> int:
     ap.add_argument('--swim-sections', action='store_true',
                     default=os.environ.get('COACH_SWIM_SECTIONS_ENABLED', 'false').lower() == 'true',
                     help='Include verified bounded FIT section evidence (receiver must support it first)')
+    ap.add_argument('--cycling-sections', action='store_true',
+                    default=os.environ.get('COACH_CYCLING_SECTIONS_ENABLED', 'false').lower() == 'true',
+                    help='Include bounded cycling sections and local GPS-matched comparisons')
     args = ap.parse_args()
     if not args.quality_checked or not args.since or not args.out:
         ap.error("--quality-checked, --since and --out are required")
@@ -85,7 +88,8 @@ def main() -> int:
         rows = [r.asDict(recursive=True) for r in spark.sql(f"""
           SELECT f.*, s.moving_time,s.elapsed_time,s.average_speed,s.max_speed,s.max_heartrate,s.device_name,
                  b._raw AS raw_json,p.ftp_watts,CAST(ftp.effective_date AS STRING) AS ftp_date,
-                 d.power_dropout,s.device_watts
+                 d.power_dropout,s.device_watts,s.gear_id,
+                 CAST(s.start_ts_utc AS DOUBLE) AS cycling_start_epoch_s
           FROM tc.gold.mart_activity_feed f
           JOIN tc.silver.activities s ON f.activity_id=s.activity_id
           JOIN tc.bronze.activities b ON f.activity_id=b.activity_id
@@ -110,11 +114,16 @@ def main() -> int:
             for point in spark.sql(f"""SELECT activity_id,point_idx,time_offset_s,distance_m,speed_ms,heartrate,watts
               FROM tc.bronze.streams WHERE activity_id IN ({ids}) ORDER BY activity_id,point_idx""").collect():
                 by_id[point["activity_id"]].append(point.asDict())
+        cycling_sections = {}
+        if args.cycling_sections:
+            from cycling_section_history import from_spark
+            cycling_sections = from_spark(spark, rows, targets)
         exported = datetime.now(timezone.utc).isoformat()
         files = []
         for row in targets:
             payload = build_bundle(row, row["raw"], rows, by_id[row["activity_id"]], run_id=args.run_id,
-                                   exported_at=exported, swim_section_lookup=section_lookup)
+                                   exported_at=exported, swim_section_lookup=section_lookup,
+                                   cycling_sections=cycling_sections.get(int(row["activity_id"])))
             name = f"{row['activity_id']}.json"
             atomic_json(out / name, payload)
             files.append(name)

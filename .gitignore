@@ -48,3 +48,4 @@ coach-outbox/
 *.fit.gz
 **/original-files/
 **/swim-sections/
+**/cycling-sections/

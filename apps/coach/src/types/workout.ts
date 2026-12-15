@@ -1,3 +1,4 @@
+import { CyclingSections, validateCyclingSections } from './cyclingSections';
 import { StravaActivity, StravaLap, StravaStreams } from './strava';
 import { SwimSections, validateSwimSections } from './swimSections';
 
@@ -44,7 +45,7 @@ export interface WorkoutBundle {
     is_indoor: boolean; swim_rest_included: boolean;
     swim_measurement_status?: SwimMeasurementStatus;
     type?: string; np_computed?: number | null; pool_length_m?: number | null;
-    name?: string; elapsed_time?: number | null; device_name?: string | null;
+    collection_source?: string | null; name?: string; elapsed_time?: number | null; device_name?: string | null;
     swim_session_type?: 'lesson' | 'free_swim' | null;
   }>;
   cycling?: {
@@ -54,6 +55,7 @@ export interface WorkoutBundle {
     time_windows: PowerWindow[];
   };
   swim_sections?: SwimSections;
+  cycling_sections?: CyclingSections;
   stream_summary: Record<string, number | null>;
   provenance: {
     pipeline_run: string;
@@ -123,7 +125,7 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
       || r.date >= a.start_date_local! || r.id === a.id)) throw new Error('Invalid historical context');
   // Unknown fields are forbidden, including coordinates, tokens and descriptions.
   const allowed: Record<string, string[]> = {
-    root: ['schema_version', 'history_days', 'activity', 'metrics', 'laps', 'streams', 'recent', 'cycling', 'swim_sections', 'stream_summary', 'provenance'],
+    root: ['schema_version', 'history_days', 'activity', 'metrics', 'laps', 'streams', 'recent', 'cycling', 'swim_sections', 'cycling_sections', 'stream_summary', 'provenance'],
     activity: ['id', 'name', 'sport', 'type', 'sport_type', 'distance', 'moving_time', 'elapsed_time',
       'average_speed', 'max_speed', 'average_heartrate', 'max_heartrate', 'start_date_local',
       'is_indoor', 'device_name', 'total_elevation_gain'],
@@ -144,11 +146,13 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
       || (b.metrics.ftp_date !== null && (typeof b.metrics.ftp_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.metrics.ftp_date)))
       || b.provenance.limitations.length > 30 || b.provenance.limitations.some(s => typeof s !== 'string' || s.length > 1000)) throw new Error('Invalid metadata');
   const lapKeys = ['id', 'name', 'distance', 'moving_time', 'elapsed_time', 'average_speed', 'max_speed', 'average_heartrate', 'lap_index'];
-  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'swim_measurement_status', 'type', 'np_computed', 'pool_length_m', 'name', 'elapsed_time', 'device_name', 'swim_session_type'];
+  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'swim_measurement_status', 'type', 'np_computed', 'pool_length_m', 'name', 'elapsed_time', 'device_name', 'swim_session_type', 'collection_source'];
   if (b.laps.some(l => Object.keys(l).some(k => !lapKeys.includes(k)))
       || b.recent.some(r => Object.keys(r).some(k => !recentKeys.includes(k)))
       || Object.entries(b.stream_summary).some(([k, v]) => !/^(recorded_seconds|elapsed_seconds|time_coverage|(first|second)_(watts|heartrate|speed_ms)(_seconds)?)$/.test(k)
         || (v !== null && !Number.isFinite(v)))) throw new Error('Invalid evidence field');
+  if (b.recent.some(r => r.collection_source != null && (typeof r.collection_source !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(r.collection_source)))) throw new Error('Invalid collection source');
+  if (b.cycling_sections !== undefined) validateCyclingSections(b.cycling_sections,b);
   if (b.cycling !== undefined) validateCyclingEvidence(b.cycling, a);
   if (b.swim_sections !== undefined) validateSwimSections(b.swim_sections, b);
 }

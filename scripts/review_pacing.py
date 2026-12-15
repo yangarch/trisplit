@@ -14,7 +14,10 @@ from itertools import groupby
 import json
 from pathlib import Path
 
-import pacing_review as pacing
+if __package__:
+    from . import pacing_review as pacing
+else:
+    import pacing_review as pacing
 
 
 def utc(value):

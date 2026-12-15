@@ -188,3 +188,9 @@ and [Retry-After guidance](https://docs.slack.dev/apis/web-api/rate-limits/#resp
 
 See [the consolidation runbook](../../docs/consolidation.md) for quality gates,
 pipeline wiring, legacy shutdown order and rollback.
+# 선택적 자전거 구간 입력
+
+`cycling_sections` 계약은 같은 시간의 직전84일 관측 최고와 로컬 경로 비교를 읽는다.
+생산자는 `COACH_CYCLING_SECTIONS_ENABLED`로 선택하며 수신기부터 배포한다.
+계산된 구간 문장만으로 알림을 마칠 수 있고 조언은 근거를 연결해 선택적으로 작성한다.
+[계약과 검증, 전환 순서](../../docs/cycling-section-handoff.md)를 따른다.

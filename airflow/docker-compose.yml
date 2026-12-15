@@ -61,6 +61,7 @@ x-airflow-common: &airflow-common
     # Unified coaching is opt-in until legacy DB/history and delivery are verified.
     COACH_EXPORT_ENABLED: ${COACH_EXPORT_ENABLED:-false}
     COACH_SWIM_SECTIONS_ENABLED: ${COACH_SWIM_SECTIONS_ENABLED:-false}
+    COACH_CYCLING_SECTIONS_ENABLED: ${COACH_CYCLING_SECTIONS_ENABLED:-false}
     COACH_SINCE: ${COACH_SINCE:-}
     COACH_OUTBOX: ${TC_PROJECT_PATH}/reports/coach-outbox
     COACH_API_URL: ${COACH_API_URL:-}
