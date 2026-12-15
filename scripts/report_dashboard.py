@@ -122,7 +122,6 @@ def trend(data):
     return ('<section aria-labelledby="trend-title"><h2 id="trend-title">최근 8주의 흐름</h2>'
             '<p class="section-intro">기록 전체시간과 운동한 날</p>'
             f'<div class="legend">{legend}</div><ol class="weeks">{"".join(items)}</ol>'
-            '<p class="caption">오늘을 끝으로 7일씩 나눈 구간입니다.</p>'
             '<details><summary>종목별 시간 수치 보기</summary>'
             f'<ul class="detail-list">{"".join(details)}</ul></details></section>')
 

@@ -74,11 +74,11 @@ class DashboardTests(unittest.TestCase):
 
     def test_active_swim_duration_uses_recorded_seconds_alongside_elapsed_and_pace(self):
         swim={**activity(), 'sport':'swimming', 'name':'Synthetic swim',
-              'distance_km':.65, 'elapsed_time':2640, 'moving_time':719,
+              'distance_km':.8, 'elapsed_time':2700, 'moving_time':983,
               'swim_measurement_status':'rest_separated'}
         body=report.recent_activities(report.summarize([swim],TODAY))
-        self.assertIn('650m · 전체 44분',body)
-        self.assertIn('휴식 제외 11분 59초 · 1:51/100m',body)
+        self.assertIn('800m · 전체 45분',body)
+        self.assertIn('휴식 제외 16분 23초 · 2:03/100m',body)
         for status in ('rest_included','unverified','invalid'):
             metric=report.activity_metric({**swim,'swim_measurement_status':status})
             self.assertNotIn('휴식 제외',metric)
