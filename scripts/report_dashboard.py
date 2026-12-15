@@ -178,7 +178,10 @@ def activity_metric(r):
             return '페이스 미기록'
         value = round(r['moving_time'] / (r['distance_km'] * 10))
         m, s = divmod(value, 60)
-        return f'{m}:{s:02d}/100m · ' + ('휴식 포함' if status == 'rest_included' else '휴식 제외')
+        if status == 'rest_separated':
+            swim_minutes, swim_seconds = divmod(round(r['moving_time']), 60)
+            return f'휴식 제외 {swim_minutes}분 {swim_seconds}초 · {m}:{s:02d}/100m'
+        return f'{m}:{s:02d}/100m · 휴식 포함'
     if not r.get('distance_km') or r.get('moving_time') is None:
         return '페이스 미기록'
     m, s = divmod(round(r['moving_time'] / r['distance_km']), 60)

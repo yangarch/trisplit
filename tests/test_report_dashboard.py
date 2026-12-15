@@ -69,8 +69,20 @@ class DashboardTests(unittest.TestCase):
     def test_swimming_pace_labels_keep_the_time_basis(self):
         swim={**activity(),'sport':'swimming','distance_km':1,'moving_time':1800}
         self.assertEqual(report.activity_metric({**swim,'swim_measurement_status':'rest_included'}),'3:00/100m · 휴식 포함')
-        self.assertEqual(report.activity_metric({**swim,'swim_measurement_status':'rest_separated'}),'3:00/100m · 휴식 제외')
+        self.assertEqual(report.activity_metric({**swim,'swim_measurement_status':'rest_separated'}),'휴식 제외 30분 0초 · 3:00/100m')
         self.assertIn('기준 확인',report.activity_metric({**swim,'swim_measurement_status':'unverified'}))
+
+    def test_active_swim_duration_uses_recorded_seconds_alongside_elapsed_and_pace(self):
+        swim={**activity(), 'sport':'swimming', 'name':'Synthetic swim',
+              'distance_km':.65, 'elapsed_time':2640, 'moving_time':719,
+              'swim_measurement_status':'rest_separated'}
+        body=report.recent_activities(report.summarize([swim],TODAY))
+        self.assertIn('650m · 전체 44분',body)
+        self.assertIn('휴식 제외 11분 59초 · 1:51/100m',body)
+        for status in ('rest_included','unverified','invalid'):
+            metric=report.activity_metric({**swim,'swim_measurement_status':status})
+            self.assertNotIn('휴식 제외',metric)
+        self.assertEqual(report.activity_metric({**swim,'moving_time':None}),'페이스 미기록')
 
     def test_public_html_escapes_names_and_keeps_today_warning_and_history_links(self):
         row={**activity(),'name':'<script>alert("x")</script>'}
