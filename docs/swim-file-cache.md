@@ -1,6 +1,6 @@
 # 수영 원본 FIT 캐시와 재처리
 
-상태: 기존 수집기 연결 구현, 운영 활성화 전.
+상태: 기존 수집기 연결 구현. 설치별 활성화 여부는 개인 작업 공간의 STATUS.md에서 확인한다.
 
 `ingest/intervals/fetch.py sync`가 선택적으로 원본 FIT와 구간 JSON을 저장한다.
 코치에 별도 수집기를 추가하지 않는다. 활동 JSON·스트림·기존 랩 계약은 유지한다.
@@ -15,7 +15,7 @@ python ingest/intervals/fetch.py sync --swim-fit
 
 `SWIM_FIT_ENABLED=true`도 같은 기능을 켠다. compose와 예시 환경변수의 기본값은false다.
 선택 디코더는 `requirements-fit.txt`에 고정돼 있고, 호스트 requirements와 Airflow Dockerfile에 반영했다.
-배포 시 Airflow 이미지 재빌드와 컨테이너 환경 반영이 필요하다. 이번 구현에서 운영 설정은 바꾸지 않았다.
+배포 시 Airflow 이미지 재빌드와 컨테이너 환경 반영이 필요하다.
 
 | 옵션 | 의미 |
 |---|---|

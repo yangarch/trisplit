@@ -44,12 +44,18 @@ flowchart LR
   D --> W[Authenticated history dashboard]
 ```
 
-The coach never fetches intervals.icu. The pipeline's new swim-detail collection
-preserves recorded zero-distance rest laps. On the first collection after the
+The coach never fetches intervals.icu. The pipeline's swim-detail collection
+preserves recorded zero-distance intervals. On the first collection after the
 upgrade, existing swims receive their lap detail once; non-swim fingerprints
 remain unchanged. Missing Apple Watch rest laps are reconstructed inside the
 coach from complete, monotonic streams, using the fingu algorithm. Recorded
 source values are not overwritten by inferred rest exclusion.
+
+The optional [FIT section handoff](swim-section-handoff.md) adds stroke/distance
+candidates, bounded HR windows and compatible historical section comparisons.
+It retains unknown activity in distance-unmeasured intervals. Older bundles
+keep their existing reconstruction behavior. Receiver support must precede
+producer activation; installation-specific rollout evidence stays private.
 
 Bundles are versioned JSON: canonical activity, selected Gold power metrics and
 FTP anchor/date, strictly preceding comparison history of up to 84 days, observed stream summaries,
