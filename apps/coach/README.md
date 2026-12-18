@@ -84,7 +84,7 @@ symptoms or session intent from lap patterns.
 
 The authenticated dashboard shows the latest analyzed workout first. The
 **운동 해설** tab lists saved commentary and its generating model by workout date.
-When `TC_COACH_URL` is set, the latest-workout card loads the commentary in
+When `TC_COACH_URL` is set, the latest-ride card loads the commentary in
 place using the signed coach session. The coach permits credentialed reads only
 from the exact origin of `COACH_REPORT_URL`. An expired session prompts login and
 returns the browser to the report. The static report HTML contains no private

@@ -292,16 +292,17 @@ def inline_commentary(coach_url, activity_id):
     .catch(() => { status.textContent = '해설을 불러오지 못했습니다. 새로고침해 주세요.'; });
 })();
 </script>""")
-def latest_workout(data, coach_url):
-    if not data['rows']:
+def latest_ride(data, coach_url):
+    rides = [row for row in data['rows'] if row['sport'] == 'cycling']
+    if not rides:
         return ''
-    r = max(data['rows'], key=lambda item: (
+    r = max(rides, key=lambda item: (
         day(item['start_date_key']), str(item.get('start_ts_utc') or ''),
         int(item.get('activity_id') or 0)))
     km = r.get('distance_km')
     distance_text = '거리 미기록' if km is None else (f'{km*1000:,.0f}m' if r['sport']=='swimming' else f'{km:,.1f}km')
     commentary = inline_commentary(coach_url, r.get('activity_id'))
-    return ('<section aria-labelledby="latest-title"><h2 id="latest-title">가장 최근 운동</h2>'
+    return ('<section aria-labelledby="latest-title"><h2 id="latest-title">가장 최근 라이딩</h2>'
             '<div class="activity"><span class="sport-label">' + SPORTS[r['sport']] + '</span>'
             f'<h3>{escape(r.get("name") or "이름 없는 운동")}</h3>'
             f'<p>{day(r["start_date_key"]).isoformat()} · {distance_text} · 전체 {duration(r.get("elapsed_time"))}</p>'
@@ -310,5 +311,5 @@ def latest_workout(data, coach_url):
 
 def render(activities, fitness, knee, today, coach_url=None):
     data = summarize(activities, today)
-    return ''.join([latest_workout(data, coach_url), comparison(data), trend(data), sport_context(data),
+    return ''.join([latest_ride(data, coach_url), comparison(data), trend(data), sport_context(data),
                     recent_activities(data), context(data, fitness, knee, today)])

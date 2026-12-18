@@ -84,16 +84,24 @@ class DashboardTests(unittest.TestCase):
             self.assertNotIn('휴식 제외',metric)
         self.assertEqual(report.activity_metric({**swim,'moving_time':None}),'페이스 미기록')
 
-    def test_latest_workout_uses_activity_time_and_links_into_the_private_coach(self):
-        latest={**activity(), 'activity_id':2, 'name':'Newest ride'}
-        earlier={**activity(1), 'activity_id':1, 'name':'Older ride'}
-        body=report.render([latest,earlier],[],None,TODAY,'https://coach.example/dashboard')
+    def test_latest_ride_uses_activity_time_even_after_a_swim_or_run(self):
+        latest={**activity(1), 'activity_id':2, 'name':'Newest ride', 'start_ts_utc':'2026-12-13T12:00:00'}
+        earlier={**activity(1), 'activity_id':3, 'name':'Older ride', 'start_ts_utc':'2026-12-13T08:00:00'}
+        swim={**activity(), 'activity_id':4, 'sport':'swimming', 'name':'Later swim'}
+        run={**activity(), 'activity_id':5, 'sport':'running', 'name':'Later run'}
+        body=report.render([swim,earlier,run,latest],[],None,TODAY,'https://coach.example/dashboard')
+        self.assertIn('가장 최근 라이딩',body)
         self.assertLess(body.index('Newest ride'),body.index('최근 7일의 변화'))
         self.assertIn('https://coach.example/api/report-commentary/2',body)
         self.assertIn("credentials: 'include'",body)
         self.assertIn("textContent = result.text",body)
         self.assertIn('https://coach.example/login?next=report',body)
-        self.assertNotIn('workout-commentary/1',body)
+        for aid in (3,4,5):
+            self.assertNotIn(f'api/report-commentary/{aid}',body)
+        for name in ('Later swim','Later run'):
+            self.assertIn(name,body)
+        no_rides=report.render([swim,run],[],None,TODAY,'https://coach.example/dashboard')
+        self.assertNotIn('api/report-commentary/',no_rides)
 
     def test_public_html_escapes_names_and_keeps_today_warning_and_history_links(self):
         row={**activity(),'name':'<script>alert("x")</script>'}
