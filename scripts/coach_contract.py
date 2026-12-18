@@ -59,7 +59,7 @@ def summarize_streams(points: list[dict], elapsed: float) -> dict:
 
 
 def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], *, run_id: str, exported_at: str,
-                 swim_section_lookup=None, cycling_sections=None) -> dict:
+                 swim_section_lookup=None, cycling_sections=None, cycling_history_sections=None) -> dict:
     """row/history are canonical non-duplicate Gold+Silver rows, not raw candidates."""
     sport = row["sport"]
     if sport not in SPORTS or int(raw["id"]) != int(row["activity_id"]):
@@ -123,11 +123,35 @@ def build_bundle(row: dict, raw: dict, history: list[dict], points: list[dict], 
     if not points:
         limitations.append("No recorded stream points available.")
     if cycling_sections is not None:
+        training = 'training' in cycling_sections
+        history_by_id = {int(r['activity_id']): r for r in history}
         for recent_row in recent:
-            original = next((r for r in history if int(r['activity_id']) == recent_row['id']), None)
+            original = history_by_id.get(recent_row['id'])
             src = ((original or {}).get('raw', {}).get('_intervals') or {}).get('source')
             if recent_row['sport'] == 'cycling' and isinstance(src, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,64}', src):
                 recent_row['collection_source'] = src
+            if training and recent_row['sport'] == 'cycling' and original and not power_unreliable(original):
+                # Daily load comparisons use the same explicit FTP basis.
+                prior_ftp = finite(original.get('ftp_watts'))
+                current_ftp = finite(row.get('ftp_watts'))
+                if current_ftp and prior_ftp == current_ftp and original.get('device_watts') is True:
+                    for field in ('tss', 'intensity_factor'):
+                        v = finite(original.get(field))
+                        if v is not None and v >= 0:
+                            recent_row[field] = v
+                    same_day = recent_row['date'][:10] == when[:10]
+                    if same_day and cycling_history_sections is not None:
+                        previous_sections = cycling_history_sections.get(recent_row['id'], {})
+                        peak = next((p for p in previous_sections.get('sections', [])
+                                     if p['id'] == 'peak-1200s'), None)
+                        if peak and peak['average_watts'] is not None and previous_sections.get('context', {}).get('power_provenance') == 'recorded':
+                            recent_row['peak_20m_watts'] = peak['average_watts']
+                            ref = next((p for p in previous_sections.get('power_references', [])
+                                        if p['current_id'] == 'peak-1200s'), None)
+                            if ref and ref['record']['average_watts'] is not None:
+                                recent_row['prior_best_20m_watts'] = ref['record']['average_watts']
+
+
     bad_power = power_unreliable(row)
     if sport == "cycling" and bad_power:
         limitations.append("Power dropout flagged or power is estimated; power-derived metrics and half-power comparisons withheld.")

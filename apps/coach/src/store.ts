@@ -52,6 +52,12 @@ export class CoachStore {
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (athlete_id,activity_id)
         );
+        CREATE TABLE IF NOT EXISTS workout_commentary_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          athlete_id INTEGER NOT NULL, activity_id INTEGER NOT NULL,
+          provider TEXT NOT NULL, model TEXT NOT NULL, text TEXT NOT NULL,
+          created_at TEXT NOT NULL, archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS workout_commentary_failures (
           athlete_id INTEGER NOT NULL, activity_id INTEGER NOT NULL,
           attempts INTEGER NOT NULL, retry_at INTEGER NOT NULL,
@@ -242,14 +248,26 @@ export class CoachStore {
       LEFT JOIN coach_deliveries d USING(activity_id) WHERE athlete_id=? ORDER BY activity_date DESC, activity_id DESC LIMIT 200`)
       .all(this.ownerId) as Analysis[];
   }
-  saveCommentary(id: number, provider: string, model: string, text: string): boolean {
+  saveCommentary(id: number, provider: string, model: string, text: string, replace = false): boolean {
     if (!['openai', 'anthropic'].includes(provider) || !/^[a-z0-9_.-]{1,100}$/.test(model)
         || typeof text !== 'string' || !text.trim() || text.length > 1000) {
       throw new Error('Invalid workout commentary');
     }
-    return this.db.prepare(`INSERT OR IGNORE INTO workout_commentaries (athlete_id,activity_id,provider,model,text)
-      SELECT athlete_id,activity_id,?,?,? FROM activity_analyses WHERE athlete_id=? AND activity_id=?`)
-      .run(provider, model, text.trim(), this.ownerId, id).changes === 1;
+    return this.db.transaction(() => {
+      const existing = this.db.prepare('SELECT * FROM workout_commentaries WHERE athlete_id=? AND activity_id=?')
+        .get(this.ownerId,id) as WorkoutCommentary|undefined;
+      if (existing) {
+        if (!replace || (existing.provider===provider && existing.model===model && existing.text===text.trim())) return false;
+        this.db.prepare(`INSERT INTO workout_commentary_history (athlete_id,activity_id,provider,model,text,created_at)
+          SELECT athlete_id,activity_id,provider,model,text,created_at FROM workout_commentaries WHERE athlete_id=? AND activity_id=?`)
+          .run(this.ownerId,id);
+        return this.db.prepare(`UPDATE workout_commentaries SET provider=?,model=?,text=?,created_at=CURRENT_TIMESTAMP
+          WHERE athlete_id=? AND activity_id=?`).run(provider,model,text.trim(),this.ownerId,id).changes===1;
+      }
+      return this.db.prepare(`INSERT OR IGNORE INTO workout_commentaries (athlete_id,activity_id,provider,model,text)
+        SELECT athlete_id,activity_id,?,?,? FROM activity_analyses WHERE athlete_id=? AND activity_id=?`)
+        .run(provider, model, text.trim(), this.ownerId, id).changes === 1;
+    })();
   }
 
   nextCommentary(since: string, now = Date.now()): Job | undefined {

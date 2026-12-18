@@ -51,7 +51,12 @@ def main() -> int:
     ap.add_argument('--cycling-sections', action='store_true',
                     default=os.environ.get('COACH_CYCLING_SECTIONS_ENABLED', 'false').lower() == 'true',
                     help='Include bounded cycling sections and local GPS-matched comparisons')
+    ap.add_argument('--cycling-training', action='store_true',
+                    default=os.environ.get('COACH_CYCLING_TRAINING_ENABLED', 'false').lower() == 'true',
+                    help='Include intensity distribution and high-output counts after receiver upgrade')
     args = ap.parse_args()
+    if args.cycling_training and not args.cycling_sections:
+        ap.error('--cycling-training requires --cycling-sections')
     if not args.quality_checked or not args.since or not args.out:
         ap.error("--quality-checked, --since and --out are required")
     since = datetime.strptime(args.since, "%Y-%m-%d").date()
@@ -117,13 +122,14 @@ def main() -> int:
         cycling_sections = {}
         if args.cycling_sections:
             from cycling_section_history import from_spark
-            cycling_sections = from_spark(spark, rows, targets)
+            cycling_sections = from_spark(spark, rows, targets, training=args.cycling_training)
         exported = datetime.now(timezone.utc).isoformat()
         files = []
         for row in targets:
             payload = build_bundle(row, row["raw"], rows, by_id[row["activity_id"]], run_id=args.run_id,
                                    exported_at=exported, swim_section_lookup=section_lookup,
-                                   cycling_sections=cycling_sections.get(int(row["activity_id"])))
+                                   cycling_sections=cycling_sections.get(int(row["activity_id"])),
+                                   cycling_history_sections=cycling_sections if args.cycling_training else None)
             name = f"{row['activity_id']}.json"
             atomic_json(out / name, payload)
             files.append(name)

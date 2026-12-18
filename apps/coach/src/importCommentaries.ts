@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import { CoachStore } from './store';
 
-const [database, owner, manifest] = process.argv.slice(2);
+const [database, owner, manifest, mode] = process.argv.slice(2);
+if (mode !== undefined && mode !== '--replace') throw new Error('Invalid import option');
 const ownerId = Number(owner);
 if (!database || !fs.statSync(database).isFile() || !Number.isSafeInteger(ownerId) || ownerId <= 0 || !manifest) {
-  throw new Error('Usage: importCommentaries EXISTING_DB OWNER_ID PRIVATE_MANIFEST_JSON');
+  throw new Error('Usage: importCommentaries EXISTING_DB OWNER_ID PRIVATE_MANIFEST_JSON [--replace]');
 }
 const entries: unknown = JSON.parse(fs.readFileSync(manifest, 'utf8'));
 if (!Array.isArray(entries) || !entries.length || entries.some(row =>
@@ -19,7 +20,7 @@ try {
     let count = 0;
     for (const row of entries) {
       if (!store.workoutAnalyses({id: row.activity_id, limit: 1}).length) throw new Error('Workout not found for owner');
-      if (store.saveCommentary(row.activity_id, row.provider, row.model, row.text)) count++;
+      if (store.saveCommentary(row.activity_id, row.provider, row.model, row.text, mode === '--replace')) count++;
     }
     return count;
   })();

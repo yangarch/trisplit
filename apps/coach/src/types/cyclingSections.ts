@@ -17,6 +17,12 @@ export interface CyclingRouteComparison {
   current_id: string; previous_activity_id: number; previous_date: string; record: CyclingSection;
   basis: 'same_route_candidate'; max_error_m: number; mean_error_m: number; anchor_count: number;
 }
+export interface CyclingTraining {
+  ftp_watts: number; observed_seconds: number; zone_seconds: number[];
+  work_kj: number; ride_type: 'race'|'low_intensity'|'mixed_intensity'|'unclassified';
+  effort_count: number; sprint_count: number;
+  sprint_candidates: {start_seconds: number; end_seconds: number; average_watts: number; average_hr_bpm: number|null}[];
+}
 export interface CyclingSections {
   version: 1; history_days: 84;
   context: {is_indoor: boolean; collection_source: string|null;
@@ -24,6 +30,7 @@ export interface CyclingSections {
   sections: CyclingSection[];
   power_references: CyclingReference[];
   route_comparisons: CyclingRouteComparison[];
+  training?: CyclingTraining;
 }
 const fail = (): never => {throw new Error('Invalid cycling sections');};
 function object(v: unknown, keys: string[]): asserts v is Record<string,unknown> {
@@ -58,7 +65,8 @@ function section(value: unknown, elapsed: number): asserts value is CyclingSecti
 }
 
 export function validateCyclingSections(value: unknown,bundle: WorkoutBundle): asserts value is CyclingSections {
-  object(value,['version','history_days','context','sections','power_references','route_comparisons']);
+  const hasTraining = !!value && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, 'training');
+  object(value,['version','history_days','context','sections','power_references','route_comparisons',...(hasTraining?['training']:[])]);
   const s=value as unknown as CyclingSections;
   if(bundle.activity.sport!=='cycling' || bundle.history_days!==84 || s.version!==1 || s.history_days!==84)fail();
   object(s.context,['is_indoor','collection_source','power_provenance','equipment_match']);
@@ -73,6 +81,9 @@ export function validateCyclingSections(value: unknown,bundle: WorkoutBundle): a
     section(row,bundle.activity.elapsed_time);
     if((s.context.is_indoor && row.kind==='elevation_climb_candidate')
       || (s.context.power_provenance==='estimated' && row.average_watts!==null))fail();
+  }
+  if (hasTraining) {
+    validateTraining(s.training, bundle, s.context.power_provenance);
   }
   const current=new Map(s.sections.map(r=>[r.id,r]));
   if(current.size!==s.sections.length)fail();
@@ -107,5 +118,26 @@ export function validateCyclingSections(value: unknown,bundle: WorkoutBundle): a
           || !Number.isInteger(p.matching_activity_count) || p.matching_activity_count<1 || p.matching_activity_count>600)fail();
       }
     }
+  }
+}
+
+function validateTraining(value: unknown, bundle: WorkoutBundle, provenance: string): void {
+  object(value,['ftp_watts','observed_seconds','zone_seconds','work_kj','ride_type','effort_count','sprint_count','sprint_candidates']);
+  const t = value as unknown as CyclingTraining;
+  if (provenance !== 'recorded' || !finite(t.ftp_watts) || t.ftp_watts <= 0
+    || t.ftp_watts !== bundle.metrics.ftp_watts
+    || !finite(t.observed_seconds) || t.observed_seconds <= 0 || t.observed_seconds > bundle.activity.elapsed_time + 1e-6
+    || !Array.isArray(t.zone_seconds) || t.zone_seconds.length !== 7 || t.zone_seconds.some(n=>!finite(n)||n<0)
+    || Math.abs(t.zone_seconds.reduce((a,b)=>a+b,0) - t.observed_seconds)>1e-5
+    || !finite(t.work_kj) || t.work_kj < 0
+    || !['race','low_intensity','mixed_intensity','unclassified'].includes(t.ride_type)
+    || ![t.effort_count,t.sprint_count].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=172800)
+    || !Array.isArray(t.sprint_candidates) || t.sprint_candidates.length!==Math.min(24,t.sprint_count)) fail();
+  for (const [i, effort] of t.sprint_candidates.entries()) {
+    object(effort,['start_seconds','end_seconds','average_watts','average_hr_bpm']);
+    if (!finite(effort.start_seconds) || !finite(effort.end_seconds) || effort.start_seconds<0
+      || effort.end_seconds-effort.start_seconds<5 || effort.end_seconds>bundle.activity.elapsed_time+1e-6
+      || (i>0 && effort.start_seconds<t.sprint_candidates[i-1].end_seconds)
+      || !finite(effort.average_watts) || effort.average_watts<0 || !nullable(effort.average_hr_bpm)) fail();
   }
 }

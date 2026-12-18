@@ -99,7 +99,10 @@ node dist/importCommentaries.js EXISTING_DB OWNER_ID PRIVATE_MANIFEST_JSON
 
 Use a backup or a stopped worker for this operation. The command accepts only
 activities in the owner's existing analysis history. Repeating it skips entries
-already stored. It does not create analysis jobs or notification deliveries.
+already stored. Pass `--replace` to archive the previous text and model in
+`workout_commentary_history` and display the reviewed replacement. Repeating
+the same replacement does not create another revision. The import does not
+create analysis jobs or notification deliveries.
 
 The dashboard can collect new commentary independently of Slack. To enable it,
 set `COACH_COMMENTARY_ENABLED=true` and `COACH_COMMENTARY_SINCE=YYYY-MM-DD`
@@ -255,3 +258,24 @@ pipeline wiring, legacy shutdown order and rollback.
 생산자는 `COACH_CYCLING_SECTIONS_ENABLED`로 선택하며 수신기부터 배포한다.
 계산된 구간 문장만으로 알림을 마칠 수 있고 조언은 근거를 연결해 선택적으로 작성한다.
 [계약과 검증, 전환 순서](../../docs/cycling-section-handoff.md)를 따른다.
+
+### Cycling day context and intensity profiles
+
+The optional `COACH_CYCLING_TRAINING_ENABLED` pipeline flag adds a
+time-weighted seven-zone distribution, observed mechanical work and event
+counts to the existing cycling section contract. Deploy the receiver before
+enabling the producer. The explicit FTP anchor and real zero-power samples
+are retained. Missing intervals and estimated power do not contribute.
+Recorded race names and low-intensity distribution describe the activity.
+The short high-output count uses a five-second trailing average at 150% of
+FTP for at least five consecutive seconds, separate from the 105% effort
+count. Neither count establishes the athlete's intent.
+
+The commentary worker combines the current ride with earlier cycling
+records on the same local date. TSS is summed only when all included values
+use the same FTP basis. The previous comparable day uses matching numbers
+of indoor/outdoor rides and recorded races. When available, the earlier
+race's measured 20-minute performance is included in the follow-up ride's
+context. New cycling commentary has a daily paragraph, an individual-ride
+paragraph, and one cited insight when a calculated candidate exists.
+Existing bundles and saved commentary remain readable.

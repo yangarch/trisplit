@@ -45,7 +45,7 @@ export interface WorkoutBundle {
     is_indoor: boolean; swim_rest_included: boolean;
     swim_measurement_status?: SwimMeasurementStatus;
     type?: string; np_computed?: number | null; pool_length_m?: number | null;
-    collection_source?: string | null; name?: string; elapsed_time?: number | null; device_name?: string | null;
+    collection_source?: string | null; tss?: number; intensity_factor?: number; peak_20m_watts?: number; prior_best_20m_watts?: number; name?: string; elapsed_time?: number | null; device_name?: string | null;
     swim_session_type?: 'lesson' | 'free_swim' | null;
   }>;
   cycling?: {
@@ -146,12 +146,19 @@ export function validateBundle(value: unknown): asserts value is WorkoutBundle {
       || (b.metrics.ftp_date !== null && (typeof b.metrics.ftp_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.metrics.ftp_date)))
       || b.provenance.limitations.length > 30 || b.provenance.limitations.some(s => typeof s !== 'string' || s.length > 1000)) throw new Error('Invalid metadata');
   const lapKeys = ['id', 'name', 'distance', 'moving_time', 'elapsed_time', 'average_speed', 'max_speed', 'average_heartrate', 'lap_index'];
-  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'swim_measurement_status', 'type', 'np_computed', 'pool_length_m', 'name', 'elapsed_time', 'device_name', 'swim_session_type', 'collection_source'];
+  const recentKeys = ['id', 'sport', 'date', 'distance', 'moving_time', 'average_speed', 'average_heartrate', 'is_indoor', 'swim_rest_included', 'swim_measurement_status', 'type', 'np_computed', 'pool_length_m', 'name', 'elapsed_time', 'device_name', 'swim_session_type', 'collection_source', 'tss', 'intensity_factor', 'peak_20m_watts', 'prior_best_20m_watts'];
   if (b.laps.some(l => Object.keys(l).some(k => !lapKeys.includes(k)))
       || b.recent.some(r => Object.keys(r).some(k => !recentKeys.includes(k)))
       || Object.entries(b.stream_summary).some(([k, v]) => !/^(recorded_seconds|elapsed_seconds|time_coverage|(first|second)_(watts|heartrate|speed_ms)(_seconds)?)$/.test(k)
         || (v !== null && !Number.isFinite(v)))) throw new Error('Invalid evidence field');
   if (b.recent.some(r => r.collection_source != null && (typeof r.collection_source !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(r.collection_source)))) throw new Error('Invalid collection source');
+  if (b.recent.some(r => [r.tss,r.intensity_factor].some(v=>v!==undefined
+    && (r.sport!=='cycling'||!Number.isFinite(v)||v<0)))) throw new Error('Invalid historical training load');
+  if (b.recent.some(r => [r.peak_20m_watts,r.prior_best_20m_watts].some(v=>v!==undefined
+    && (r.sport!=='cycling'||r.date.slice(0,10)!==a.start_date_local!.slice(0,10)||!Number.isFinite(v)||v<0))
+    || (r.prior_best_20m_watts!==undefined && (r.peak_20m_watts===undefined||r.prior_best_20m_watts<=0)))) {
+    throw new Error('Invalid same-day cycling performance');
+  }
   if (b.cycling_sections !== undefined) validateCyclingSections(b.cycling_sections,b);
   if (b.cycling !== undefined) validateCyclingEvidence(b.cycling, a);
   if (b.swim_sections !== undefined) validateSwimSections(b.swim_sections, b);

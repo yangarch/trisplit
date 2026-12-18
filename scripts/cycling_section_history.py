@@ -10,7 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from itertools import groupby,islice
 import re
 
-from scripts import cycling_sections as c,cycling_routes as routes
+from scripts import cycling_sections as c,cycling_routes as routes,cycling_training
 
 
 def wall(row):
@@ -76,12 +76,13 @@ def route_pair(target,row,timeline,parts,section):
 
 
 class CyclingHistory:
-    def __init__(self,targets):
+    def __init__(self,targets,training=False):
         self.rows={int(r['activity_id']):r for r in targets if r['sport']=='cycling'}
         self.current={}
         self.seen=set()
         self.closed=False
         self.finished=None
+        self.training=training
 
     def add(self,row,points):
         if self.finished is not None:raise ValueError('Cycling history already finalized')
@@ -105,12 +106,17 @@ class CyclingHistory:
             parts=routes.tracks(points) if row['is_indoor'] is False else []
             paths={s['id']:routes.route_for_window(parts,s['start_seconds'],s['end_seconds'])
                    for s in sections if s['kind']=='elevation_climb_candidate'}
+            profile = None
+            if self.training and evidence['ftp_anchor'] and evidence['ftp_anchor']['usable_for_classification']:
+                profile = cycling_training.profile(timeline, anchor['watts'], name=row.get('name') or '',
+                                                   effort_count=evidence['effort_candidate_count'])
             self.current[aid]={'row':row,'timeline':timeline,'parts':parts,'paths':paths,
                 'bundle':{'version':1,'history_days':84,
                           'context':{'is_indoor':bool(row['is_indoor']),'collection_source':source(row),
                                      'power_provenance':timeline.power_provenance,
                                      'equipment_match':'unconfirmed'},
-                          'sections':sections,'power_references':[],'route_comparisons':[]},
+                          'sections':sections,'power_references':[],'route_comparisons':[],
+                          **({'training':profile} if profile is not None else {})},
                 'best':{},'matched':{},'counts':{}}
         else:
             self.closed=True
@@ -173,7 +179,7 @@ class CyclingHistory:
         return result
 
 
-def from_spark(spark,rows,targets):
+def from_spark(spark,rows,targets,training=False):
     """One ordered, bounded canonical Silver query. GPS stays in this adapter."""
     targets=[r for r in targets if r['sport']=='cycling']
     if not targets:return {}
@@ -182,7 +188,7 @@ def from_spark(spark,rows,targets):
     if len(by_id)>600:raise ValueError('Too many historical cycling activities')
     ids=','.join(str(i) for i in by_id)
     target_ids=','.join(str(int(r['activity_id'])) for r in targets)
-    engine=CyclingHistory(targets)
+    engine=CyclingHistory(targets,training=training)
     points=spark.sql(f"""SELECT activity_id,CAST(point_ts AS DOUBLE) AS epoch_s,
           watts,heartrate,cadence,moving,speed_ms,distance_m,ele_m,lat,lon
         FROM tc.silver.trackpoints

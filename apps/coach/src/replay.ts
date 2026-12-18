@@ -41,6 +41,7 @@ async function main(): Promise<void> {
     usage: result?.usage ?? null,
     analysis: result?.text ?? null,
     ...(result && 'paragraphs' in result ? { paragraphs: result.paragraphs } : {}),
+    ...(result && 'insight' in result ? { insight: result.insight } : {}),
     ...(result && 'validation_error' in result ? { validation_error: result.validation_error, rejected_reply: rawReply } : {}),
   };
   fs.mkdirSync(path.dirname(output), { recursive: true, mode: 0o700 });
