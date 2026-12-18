@@ -79,20 +79,26 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
     @media(max-width:520px){main{margin:20px auto;padding:0 14px}article,form{padding:16px}}
     small{color:#637080}p{white-space:pre-wrap}a{color:#236387}input,button,textarea{font:inherit;padding:10px;max-width:100%;box-sizing:border-box}
     textarea,input[type=url]{width:100%;display:block;margin:4px 0 12px}article form{margin:6px 0;padding:6px 0}</style><main>${body}</main></html>`;
-  const returnTo = (v: unknown) => typeof v === 'string' && /^\/(?:swim-notes(?:\/\d{1,16})?|deliveries|workout-commentary(?:\/\d{1,16})?)$/.test(v) ? v : '/dashboard';
+  const returnTo = (v: unknown) => v === 'report' && config.reportUrl ? 'report' : typeof v === 'string' && /^\/(?:swim-notes(?:\/\d{1,16})?|deliveries|workout-commentary(?:\/\d{1,16})?)$/.test(v) ? v : '/dashboard';
   const login = (next?: unknown) => page(`<h1>Training Companion</h1><p>사이클 · 러닝 · 수영 분석 기록</p><form method="post" action="/login"><label>접속 토큰 <input name="token" type="password" required autocomplete="current-password"></label> <input type="hidden" name="next" value="${returnTo(next)}"><button>로그인</button></form>`);
   app.get('/', (req, res) => {
     if (req.signedCookies.coach_owner === String(store.ownerId)) { res.redirect('/dashboard'); return; }
     res.send(login());
   });
-  app.get('/login', (req, res) => { res.send(login(req.query.next)); });
+  app.get('/login', (req, res) => {
+    if (req.query.next === 'report' && config.reportUrl && req.signedCookies.coach_owner === String(store.ownerId)) {
+      res.redirect(config.reportUrl); return;
+    }
+    res.send(login(req.query.next));
+  });
   // No token in URLs, and legacy unsigned athlete_id cookies grant no access.
   app.post('/login', (req, res) => {
     if (!equal(typeof req.body.token === 'string' ? req.body.token : '', config.adminToken)) { res.sendStatus(403); return; }
     res.cookie('coach_owner', String(store.ownerId), {
       signed: true, httpOnly: true, secure: config.secureCookie, sameSite: 'strict', maxAge: 7 * 86400000,
     });
-    res.redirect(returnTo(req.body.next));
+    const next = returnTo(req.body.next);
+    res.redirect(next === 'report' ? config.reportUrl : next);
   });
   app.post('/logout', (_req, res) => { res.clearCookie('coach_owner'); res.redirect('/'); });
   const coachNav = (current: 'dashboard' | 'commentary') => {
@@ -107,6 +113,22 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
   const names: Record<string, string> = { swimming: '수영', running: '러닝', cycling: '사이클' };
   const modelNames: Record<string, string> = { 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.3-astra': 'GPT-6.3 Astra',
     'claude-sonnet-4-6': 'Claude Sonnet 4.6', 'claude-sonnet-5-5': 'Claude Sonnet 5.5' };
+  // The report is on a sibling HTTPS origin. Read the existing signed session
+  // cookie and allow only that configured origin to read the private result.
+  let reportOrigin: string | undefined;
+  if (config.reportUrl) reportOrigin = new URL(config.reportUrl).origin;
+  app.get('/api/report-commentary/:id', (req, res) => {
+    res.vary('Origin');
+    if (!reportOrigin || req.get('Origin') !== reportOrigin) { res.sendStatus(403); return; }
+    res.set('Access-Control-Allow-Origin', reportOrigin);
+    res.set('Access-Control-Allow-Credentials', 'true');
+    if (req.signedCookies.coach_owner !== String(store.ownerId)) { res.sendStatus(401); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) { res.sendStatus(400); return; }
+    const [row] = store.workoutAnalyses({id, limit: 1});
+    if (!row?.commentary) { res.sendStatus(404); return; }
+    res.json({ text: row.commentary, model: modelNames[row.commentary_model ?? ''] ?? row.commentary_model });
+  });
   const card = (a: AnalysisWithCommentary, latest = false, showDelivery = false) => {
     const distance = a.distance === null ? '거리 미기록'
       : a.sport === 'swimming' ? `${Math.round(a.distance)}m` : `${(a.distance / 1000).toFixed(1)}km`;

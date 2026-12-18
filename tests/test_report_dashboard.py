@@ -89,7 +89,10 @@ class DashboardTests(unittest.TestCase):
         earlier={**activity(1), 'activity_id':1, 'name':'Older ride'}
         body=report.render([latest,earlier],[],None,TODAY,'https://coach.example/dashboard')
         self.assertLess(body.index('Newest ride'),body.index('최근 7일의 변화'))
-        self.assertIn('https://coach.example/workout-commentary/2',body)
+        self.assertIn('https://coach.example/api/report-commentary/2',body)
+        self.assertIn("credentials: 'include'",body)
+        self.assertIn("textContent = result.text",body)
+        self.assertIn('https://coach.example/login?next=report',body)
         self.assertNotIn('workout-commentary/1',body)
 
     def test_public_html_escapes_names_and_keeps_today_warning_and_history_links(self):

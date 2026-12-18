@@ -153,6 +153,10 @@ section{margin-top:36px}section h2{border:0;margin:0 0 6px;font-size:1.25rem}
 .activity-day>h3 span{font-size:.875rem;font-weight:400}.activity{padding:10px 0}.activity+.activity{border-top:1px solid var(--line)}
 .activity h3{font-size:1rem;font-weight:600;color:var(--fg);margin:2px 0 6px;overflow-wrap:anywhere;line-height:1.5}
 .activity p{margin:2px 0;font-size:.9rem}.sport-label{font-size:.875rem;color:var(--muted)}
+.inline-commentary{margin-top:18px;padding:16px 18px;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.inline-commentary h4{font-size:1rem;margin:0 0 8px}
+.inline-commentary .commentary-model{font-size:.82rem;color:var(--muted);margin-bottom:12px}
+.inline-commentary .commentary-body{font-size:1rem;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 summary{cursor:pointer;padding:12px 0;min-height:44px;font-size:.9rem}
 details{border-top:1px solid var(--line);margin-top:16px}details[open] summary{font-weight:600}
 .detail-list li{padding:12px 0;border-bottom:1px solid var(--line)}.detail-list b,.detail-list span{display:block}.detail-list span{font-size:.9rem;margin-top:4px}

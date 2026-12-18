@@ -239,7 +239,7 @@ def coach_commentary_url(coach_url, activity_id=None):
     if not coach_url:
         return None
     parsed = urlsplit(coach_url)
-    if parsed.scheme not in ("https", "http") or not parsed.hostname:
+    if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username or parsed.password:
         return None
     path = "/workout-commentary"
     if activity_id is not None:
@@ -250,6 +250,48 @@ def coach_commentary_url(coach_url, activity_id=None):
     return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
+def inline_commentary(coach_url, activity_id):
+    detail = coach_commentary_url(coach_url, activity_id)
+    if not detail or activity_id is None:
+        return ''
+    host = urlsplit(detail)
+    api = urlunsplit((host.scheme, host.netloc, f'/api/report-commentary/{activity_id}', '', ''))
+    login = urlunsplit((host.scheme, host.netloc, '/login', 'next=report', ''))
+    return (
+        f'<div class="inline-commentary" data-url="{escape(api, quote=True)}" '
+        f'data-login="{escape(login, quote=True)}">'
+        '<h4>운동 해설</h4><p class="muted" aria-live="polite" data-status>해설 불러오는 중…</p>'
+        '<div data-result hidden><p data-model class="commentary-model"></p><p data-body class="commentary-body"></p></div>'
+        f'<noscript><a href="{escape(detail, quote=True)}">운동 해설 보기</a></noscript></div>'
+        """<script>
+(() => {
+  const card = document.querySelector('.inline-commentary');
+  const status = card.querySelector('[data-status]');
+  function showLogin() {
+    status.textContent = '';
+    const link = document.createElement('a');
+    link.href = card.dataset.login;
+    link.textContent = '로그인하고 해설 보기';
+    status.append(link);
+  }
+  fetch(card.dataset.url, {credentials: 'include', cache: 'no-store'})
+    .then(async response => {
+      if (response.status === 401) { showLogin(); return; }
+      if (response.status === 404) {
+        status.textContent = '이 운동의 해설을 준비 중입니다.';
+        return;
+      }
+      if (!response.ok) throw new Error('Commentary unavailable');
+      const result = await response.json();
+      if (typeof result.text !== 'string' || typeof result.model !== 'string') throw new Error('Invalid response');
+      card.querySelector('[data-model]').textContent = result.model;
+      card.querySelector('[data-body]').textContent = result.text;
+      status.hidden = true;
+      card.querySelector('[data-result]').hidden = false;
+    })
+    .catch(() => { status.textContent = '해설을 불러오지 못했습니다. 새로고침해 주세요.'; });
+})();
+</script>""")
 def latest_workout(data, coach_url):
     if not data['rows']:
         return ''
@@ -258,13 +300,12 @@ def latest_workout(data, coach_url):
         int(item.get('activity_id') or 0)))
     km = r.get('distance_km')
     distance_text = '거리 미기록' if km is None else (f'{km*1000:,.0f}m' if r['sport']=='swimming' else f'{km:,.1f}km')
-    href = coach_commentary_url(coach_url, r.get('activity_id'))
-    link = f'<p><a class="text-link" href="{escape(href, quote=True)}">이 운동의 해설 보기</a></p>' if href else ''
+    commentary = inline_commentary(coach_url, r.get('activity_id'))
     return ('<section aria-labelledby="latest-title"><h2 id="latest-title">가장 최근 운동</h2>'
             '<div class="activity"><span class="sport-label">' + SPORTS[r['sport']] + '</span>'
             f'<h3>{escape(r.get("name") or "이름 없는 운동")}</h3>'
             f'<p>{day(r["start_date_key"]).isoformat()} · {distance_text} · 전체 {duration(r.get("elapsed_time"))}</p>'
-            f'<p class="muted">{activity_metric(r)}</p>{link}</div></section>')
+            f'<p class="muted">{activity_metric(r)}</p>{commentary}</div></section>')
 
 
 def render(activities, fitness, knee, today, coach_url=None):

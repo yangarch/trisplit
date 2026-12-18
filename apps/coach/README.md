@@ -84,8 +84,11 @@ symptoms or session intent from lap patterns.
 
 The authenticated dashboard shows the latest analyzed workout first. The
 **운동 해설** tab lists saved commentary and its generating model by workout date.
-The report header and recent-workout card link to the authenticated coach when
-`TC_COACH_URL` is set. The report HTML contains no AI commentary text.
+When `TC_COACH_URL` is set, the latest-workout card loads the commentary in
+place using the signed coach session. The coach permits credentialed reads only
+from the exact origin of `COACH_REPORT_URL`. An expired session prompts login and
+returns the browser to the report. The static report HTML contains no private
+commentary text.
 
 To import reviewed replay results into an existing coach DB, prepare a private
 array of objects with `activity_id`, `provider`, `model` and `text`:

@@ -381,7 +381,7 @@ test('swim wall-rest reconstruction retains distance and refuses sensor gaps', (
 test('API authentication, cutover, signed sessions and HTML escaping protect private history', async () => {
   const store=memory();store.enqueue(bundle(1));store.save(store.nextJob(),'<script>secret()</script>',false);
   const key='a'.repeat(32),secret='b'.repeat(32);
-  const app=createApp(store,{ingestToken:key,adminToken:key,sessionSecret:secret,secureCookie:false,since:'2026-01-01',reportUrl:'',swimReviews:true});
+  const app=createApp(store,{ingestToken:key,adminToken:key,sessionSecret:secret,secureCookie:false,since:'2026-01-01',reportUrl:'https://report.example',swimReviews:true});
   const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
   const url=`http://127.0.0.1:${server.address().port}`;
   try {
@@ -415,6 +415,28 @@ test('API authentication, cutover, signed sessions and HTML escaping protect pri
       assert.match(body,/&lt;script&gt;commentary\(\)/);
       assert.doesNotMatch(body,/<script>commentary\(\)|Latest workout summary/);
     }
+    const reportApi='/api/report-commentary/1';
+    const origin='https://report.example';
+    const response=await fetch(url+reportApi,{headers:{Cookie:cookie,Origin:origin}});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('access-control-allow-origin'),origin);
+    assert.equal(response.headers.get('access-control-allow-credentials'),'true');
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await response.json(),{text:'<script>commentary()</script>',model:'GPT-6.2 Sol'});
+    assert.equal((await fetch(url+reportApi,{headers:{Origin:origin}})).status,401);
+    assert.equal((await fetch(url+reportApi,{headers:{Origin:origin,Cookie:'athlete_id=42'}})).status,401);
+    for (const wrong of ['https://unrelated.example','https://report.example.evil.test','null']) {
+      const rejected=await fetch(url+reportApi,{headers:{Cookie:cookie,Origin:wrong}});
+      assert.equal(rejected.status,403);
+      assert.equal(rejected.headers.get('access-control-allow-origin'),null);
+    }
+    assert.equal((await fetch(url+'/api/report-commentary/10',{headers:{Cookie:cookie,Origin:origin}})).status,404);
+    const reportLogin=await fetch(url+'/login',{method:'POST',redirect:'manual',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:key,next:'report'})});
+    assert.equal(reportLogin.headers.get('location'),origin);
+    const invalidReturn=await fetch(url+'/login',{method:'POST',redirect:'manual',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:key,next:'https://unrelated.example'})});
+    assert.equal(invalidReturn.headers.get('location'),'/dashboard');
     const tampered=cookie.replace('42','99');assert.equal((await fetch(url+'/dashboard',{headers:{Cookie:tampered},redirect:'manual'})).status,302);
     assert.equal((await fetch(url+'/api/retry/delivery/1',{method:'POST',headers:auth,body:'{}'})).status,400);
 
