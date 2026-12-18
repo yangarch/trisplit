@@ -9,6 +9,7 @@ export interface AppConfig {
   ingestToken: string; adminToken: string; sessionSecret: string;
   secureCookie: boolean; since: string; reportUrl: string;
   swimReviews?: boolean;
+  publicCommentary?: boolean;
 }
 const equal = (a: string, b: string) => !!b && Buffer.byteLength(a) === Buffer.byteLength(b)
   && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -22,6 +23,7 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
   app.set('trust proxy', 1);
   app.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    res.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'no-referrer');
     res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
@@ -113,8 +115,8 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
   const names: Record<string, string> = { swimming: '수영', running: '러닝', cycling: '사이클' };
   const modelNames: Record<string, string> = { 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.3-astra': 'GPT-6.3 Astra',
     'claude-sonnet-4-6': 'Claude Sonnet 4.6', 'claude-sonnet-5-5': 'Claude Sonnet 5.5' };
-  // The report is on a sibling HTTPS origin. Read the existing signed session
-  // cookie and allow only that configured origin to read the private result.
+  // Only the configured report origin can read the commentary API in a browser.
+  // Public commentary is an explicit owner setting; all other reads retain authentication.
   let reportOrigin: string | undefined;
   if (config.reportUrl) reportOrigin = new URL(config.reportUrl).origin;
   app.get('/api/report-commentary/:id', (req, res) => {
@@ -122,14 +124,14 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
     if (!reportOrigin || req.get('Origin') !== reportOrigin) { res.sendStatus(403); return; }
     res.set('Access-Control-Allow-Origin', reportOrigin);
     res.set('Access-Control-Allow-Credentials', 'true');
-    if (req.signedCookies.coach_owner !== String(store.ownerId)) { res.sendStatus(401); return; }
+    if (!config.publicCommentary && req.signedCookies.coach_owner !== String(store.ownerId)) { res.sendStatus(401); return; }
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id <= 0) { res.sendStatus(400); return; }
     const [row] = store.workoutAnalyses({id, limit: 1});
     if (!row?.commentary) { res.sendStatus(404); return; }
     res.json({ text: row.commentary, model: modelNames[row.commentary_model ?? ''] ?? row.commentary_model });
   });
-  const card = (a: AnalysisWithCommentary, latest = false, showDelivery = false) => {
+  const card = (a: AnalysisWithCommentary, latest = false, showDelivery = false, publicView = false) => {
     const distance = a.distance === null ? '거리 미기록'
       : a.sport === 'swimming' ? `${Math.round(a.distance)}m` : `${(a.distance / 1000).toFixed(1)}km`;
     const model = a.commentary_model && (modelNames[a.commentary_model] ?? a.commentary_model);
@@ -140,7 +142,7 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
       ${a.commentary ? `<p>${escape(a.commentary)}</p>` : `<p>${escape(a.analysis)}</p>`}
       ${a.commentary && showDelivery ? `<details><summary>기존 분석</summary><p>${escape(a.analysis)}</p></details>` : ''}
       <footer>${showDelivery ? `<small>알림 ${escape(deliveryNames[a.delivery_state ?? ''] ?? '이력 없음')}</small>` : ''}
-      ${a.sport === 'swimming' ? ` <a href="/swim-notes/${a.activity_id}">수영 후기</a>` : ''}</footer></article>`;
+      ${!publicView && a.sport === 'swimming' ? ` <a href="/swim-notes/${a.activity_id}">수영 후기</a>` : ''}</footer></article>`;
   };
   app.get('/dashboard', (req, res) => {
     if (req.signedCookies.coach_owner !== String(store.ownerId)) { res.redirect('/'); return; }
@@ -150,15 +152,20 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
       ${recent.length ? `<h2>이전 분석</h2>${recent.map(a => card(a, false, true)).join('')}` : ''}${logout}`));
   });
   app.get(['/workout-commentary', '/workout-commentary/:id'], (req, res) => {
-    if (req.signedCookies.coach_owner !== String(store.ownerId)) {
+    const signedIn = req.signedCookies.coach_owner === String(store.ownerId);
+    if (!signedIn && !config.publicCommentary) {
       res.redirect(`/login?next=${encodeURIComponent(returnTo(req.path))}`); return;
     }
+    const publicView = !signedIn;
+    const report = config.reportUrl ? `<a href="${escape(config.reportUrl)}">훈련 리포트</a>` : '';
+    const nav = publicView ? `<nav><a href="/workout-commentary" aria-current="page">운동 해설</a>
+      ${report}<a href="/login">로그인</a></nav>` : coachNav('commentary');
     if (req.params.id) {
       const id = Number(req.params.id);
       if (!Number.isSafeInteger(id) || id <= 0) { res.sendStatus(404); return; }
-      const [analysis] = store.workoutAnalyses({id, limit: 1});
-      res.status(analysis ? 200 : 404).send(page(`<h1>운동 해설</h1>${coachNav('commentary')}
-        ${analysis ? card(analysis, true) : '<p>이 운동의 분석은 아직 없습니다.</p>'}${logout}`));
+      const [analysis] = store.workoutAnalyses({id, onlyCommentary: publicView, limit: 1});
+      res.status(analysis ? 200 : 404).send(page(`<h1>운동 해설</h1>${nav}
+        ${analysis ? card(analysis, true, false, publicView) : '<p>이 운동의 분석은 아직 없습니다.</p>'}${signedIn ? logout : ''}`));
       return;
     }
     const n = Number(req.query.page ?? 1);
@@ -169,8 +176,8 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
     const pagination = `<nav class="pagination" aria-label="해설 기록 페이지">
       ${n > 1 ? `<a href="/workout-commentary?page=${n - 1}">이전 페이지</a>` : ''}
       ${rows.length > 20 ? `<a href="/workout-commentary?page=${n + 1}">다음 페이지</a>` : ''}</nav>`;
-    res.send(page(`<h1>운동 해설</h1>${coachNav('commentary')}
-      ${rows.slice(0, 20).map(a => card(a)).join('') || '<p>이 페이지에 해설이 없습니다.</p>'}${pagination}${logout}`));
+    res.send(page(`<h1>운동 해설</h1>${nav}
+      ${rows.slice(0, 20).map(a => card(a, false, false, publicView)).join('') || '<p>이 페이지에 해설이 없습니다.</p>'}${pagination}${signedIn ? logout : ''}`));
   });
   const deliveryCsrf = createHmac('sha256', config.sessionSecret).update(`deliveries:${store.ownerId}`).digest('hex');
   app.get('/deliveries', (req, res) => {

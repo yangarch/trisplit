@@ -549,3 +549,34 @@ test('notification errors have explicit failure states and redirects do not leak
     global.fetch=async()=>{throw new Error('timeout');};assert.equal((await sendNotification('http://example.invalid',a)).state,'unknown');
   } finally {global.fetch=original;}
 });
+
+test('owner-approved public commentary is readable without exposing older analysis or owner records', async () => {
+  const store=memory(), key='a'.repeat(32), secret='b'.repeat(32);
+  store.enqueue(bundle(1));store.save(store.nextJob(),'Private old analysis',false);
+  store.saveCommentary(1,'openai','gpt-6.2-sol','Public <insight>');
+  store.enqueue(bundle(2));store.save(store.nextJob(),'Private unreviewed analysis',false);
+  store.db.prepare("INSERT INTO activity_analyses (activity_id,athlete_id,sport,analysis) VALUES (3,99,'swimming','Other owner analysis')").run();
+  store.db.prepare("INSERT INTO workout_commentaries (athlete_id,activity_id,provider,model,text) VALUES (99,3,'openai','gpt-6.2-sol','Other owner commentary')").run();
+  const app=createApp(store,{ingestToken:key,adminToken:key,sessionSecret:secret,secureCookie:false,since:'2026-01-01',reportUrl:'https://report.example',publicCommentary:true});
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  const url=`http://127.0.0.1:${server.address().port}`;
+  try {
+    for(const route of ['/workout-commentary','/workout-commentary/1']) {
+      const response=await fetch(url+route,{redirect:'manual'});
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      const html=await response.text();
+      assert.match(html,/Public &lt;insight&gt;/);
+      assert.match(html,/GPT-6.2 Sol/);
+      assert.doesNotMatch(html,/Private old analysis|Private unreviewed analysis|Other owner commentary|action="\/logout"|수영 후기/);
+    }
+    for(const id of [2,3]) assert.equal((await fetch(url+'/workout-commentary/'+id)).status,404);
+    const load=await fetch(url+'/api/report-commentary/1',{headers:{Origin:'https://report.example'}});
+    assert.equal(load.status,200);assert.equal(load.headers.get('access-control-allow-origin'),'https://report.example');
+    assert.deepEqual(await load.json(),{text:'Public <insight>',model:'GPT-6.2 Sol'});
+    assert.equal((await fetch(url+'/api/report-commentary/3',{headers:{Origin:'https://report.example'}})).status,404);
+    for(const route of ['/dashboard','/deliveries','/swim-notes/1']) assert.equal((await fetch(url+route,{redirect:'manual'})).status,302);
+    assert.equal((await fetch(url+'/api/status')).status,403);
+    assert.equal((await fetch(url+'/api/retry/analysis/1',{method:'POST'})).status,403);
+  } finally {await new Promise(r=>server.close(r));store.close();}
+});

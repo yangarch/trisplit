@@ -90,6 +90,13 @@ from the exact origin of `COACH_REPORT_URL`. An expired session prompts login an
 returns the browser to the report. The static report HTML contains no private
 commentary text.
 
+With the owner's explicit approval, set `COACH_PUBLIC_COMMENTARY=true` to
+make saved workout commentary and its model readable without a session in
+the report card and commentary tab. The public detail route requires an
+existing commentary for the configured owner. Legacy analysis, private diary
+reviews, raw inputs, delivery diagnostics and all write routes retain their
+existing authentication.
+
 To import reviewed replay results into an existing coach DB, prepare a private
 array of objects with `activity_id`, `provider`, `model` and `text`:
 

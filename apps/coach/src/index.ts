@@ -47,6 +47,7 @@ const store = new CoachStore(process.env.DATABASE_URL || './data/coach.db', owne
 const app = createApp(store, {
   ingestToken: secret('COACH_INGEST_TOKEN'), adminToken: secret('ADMIN_TOKEN'), sessionSecret: secret('SESSION_SECRET'),
   secureCookie: process.env.COOKIE_SECURE !== 'false', since, reportUrl, swimReviews,
+  publicCommentary: process.env.COACH_PUBLIC_COMMENTARY === 'true',
 });
 if (request) {
   const worker = new CoachWorker(store,
