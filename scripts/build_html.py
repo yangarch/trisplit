@@ -201,6 +201,9 @@ def head(title: str, active: str, meta_line: str) -> list[str]:
     coach_url = os.environ.get("TC_COACH_URL", "")
     if coach_url.startswith(("https://", "http://")):
         nav += f'<a href="{escape(coach_url, quote=True)}">운동 분석</a>'
+    commentary_url = dashboard.coach_commentary_url(coach_url)
+    if commentary_url:
+        nav += f'<a href="{escape(commentary_url, quote=True)}">운동 해설</a>'
     return [
         '<!doctype html><html lang="ko"><head>',
         '<meta charset="utf-8">',
@@ -251,7 +254,7 @@ def main() -> int:
     latest_activity = max((str(r['start_date_key']) for r in activities), default='없음')
     generated = datetime.now(ZoneInfo('Asia/Seoul')).strftime('%Y-%m-%d %H:%M KST')
     P.extend(head('훈련 리포트', 'now', f'갱신 {generated} · 최근 운동 {latest_activity}'))
-    w(dashboard.render(activities, fitness, knees[0].asDict() if knees else None, TODAY))
+    w(dashboard.render(activities, fitness, knees[0].asDict() if knees else None, TODAY, os.environ.get('TC_COACH_URL')))
     w('<footer>오늘을 포함한 최근 7일과 직전 7일을 비교합니다. '
       '<a href="analysis.html">상세 분석</a> · <a href="records.html">누적 기록</a></footer>')
     w('</main></div></body></html>')

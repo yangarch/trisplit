@@ -1,7 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createHmac, timingSafeEqual } from 'crypto';
-import { CoachStore } from './store';
+import { AnalysisWithCommentary, CoachStore } from './store';
 import { validateBundle } from './types/workout';
 import { swimNoteRoutes, validSwimCatalog } from './swimNoteRoutes';
 
@@ -70,9 +70,16 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>Training Companion</title>
     <style>body{font:16px/1.7 system-ui,sans-serif;background:#f4f5f7;color:#202936;margin:0}
     main{max-width:760px;margin:40px auto;padding:0 20px}h1{font-size:26px}article,form{background:white;padding:24px;border-radius:12px;margin:20px 0}
-    h2{font-size:18px;margin:0}small{color:#637080}p{white-space:pre-wrap}a{color:#236387}input,button,textarea{font:inherit;padding:10px;max-width:100%;box-sizing:border-box}
+    h2{font-size:18px;margin:0}nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+    nav a{display:inline-block;padding:6px 0}nav a[aria-current=page]{font-weight:700}
+    .analysis-card{overflow-wrap:anywhere}.analysis-card p:last-child{margin-bottom:0}
+    .workout-meta{display:block;margin:6px 0 12px}.model{color:#174967;background:#edf4f9;border-radius:6px;padding:2px 6px;display:inline-block}
+    .latest{border-top:3px solid #236387}.pagination{margin:24px 0}.logout{background:none;padding:0;margin:28px 0}
+    h3{font-size:16px}.analysis-card footer{margin-top:12px}
+    @media(max-width:520px){main{margin:20px auto;padding:0 14px}article,form{padding:16px}}
+    small{color:#637080}p{white-space:pre-wrap}a{color:#236387}input,button,textarea{font:inherit;padding:10px;max-width:100%;box-sizing:border-box}
     textarea,input[type=url]{width:100%;display:block;margin:4px 0 12px}article form{margin:6px 0;padding:6px 0}</style><main>${body}</main></html>`;
-  const returnTo = (v: unknown) => typeof v === 'string' && /^\/(?:swim-notes(?:\/\d{1,16})?|deliveries)$/.test(v) ? v : '/dashboard';
+  const returnTo = (v: unknown) => typeof v === 'string' && /^\/(?:swim-notes(?:\/\d{1,16})?|deliveries|workout-commentary(?:\/\d{1,16})?)$/.test(v) ? v : '/dashboard';
   const login = (next?: unknown) => page(`<h1>Training Companion</h1><p>사이클 · 러닝 · 수영 분석 기록</p><form method="post" action="/login"><label>접속 토큰 <input name="token" type="password" required autocomplete="current-password"></label> <input type="hidden" name="next" value="${returnTo(next)}"><button>로그인</button></form>`);
   app.get('/', (req, res) => {
     if (req.signedCookies.coach_owner === String(store.ownerId)) { res.redirect('/dashboard'); return; }
@@ -88,15 +95,60 @@ export function createApp(store: CoachStore, config: AppConfig): express.Express
     res.redirect(returnTo(req.body.next));
   });
   app.post('/logout', (_req, res) => { res.clearCookie('coach_owner'); res.redirect('/'); });
+  const coachNav = (current: 'dashboard' | 'commentary') => {
+    const report = config.reportUrl ? `<a href="${escape(config.reportUrl)}">훈련 리포트</a>` : '';
+    return `<nav aria-label="운동 대시보드">
+      <a href="/dashboard"${current === 'dashboard' ? ' aria-current="page"' : ''}>대시보드</a>
+      <a href="/workout-commentary"${current === 'commentary' ? ' aria-current="page"' : ''}>운동 해설</a>
+      <a href="/swim-notes">수영 후기</a><a href="/deliveries">알림 상태</a>${report}</nav>`;
+  };
+  const logout = '<form class="logout" method="post" action="/logout"><button>로그아웃</button></form>';
+  const deliveryNames: Record<string, string> = {pending:'전송 대기',sending:'전송 중',sent:'전송 완료',failed:'오류 확인 필요',unknown:'전달 여부 확인 필요',suppressed:'알림 미사용'};
+  const names: Record<string, string> = { swimming: '수영', running: '러닝', cycling: '사이클' };
+  const modelNames: Record<string, string> = { 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.3-astra': 'GPT-6.3 Astra',
+    'claude-sonnet-4-6': 'Claude Sonnet 4.6', 'claude-sonnet-5-5': 'Claude Sonnet 5.5' };
+  const card = (a: AnalysisWithCommentary, latest = false, showDelivery = false) => {
+    const distance = a.distance === null ? '거리 미기록'
+      : a.sport === 'swimming' ? `${Math.round(a.distance)}m` : `${(a.distance / 1000).toFixed(1)}km`;
+    const model = a.commentary_model && (modelNames[a.commentary_model] ?? a.commentary_model);
+    return `<article class="analysis-card${latest ? ' latest' : ''}">
+      <h3>${escape(a.activity_name || names[a.sport])}</h3>
+      <small class="workout-meta">${escape(names[a.sport])} · ${escape(a.activity_date?.slice(0, 16).replace('T', ' '))} · ${distance}
+        ${model ? ` · <span class="model">${escape(model)}</span>` : ''}</small>
+      ${a.commentary ? `<p>${escape(a.commentary)}</p>` : `<p>${escape(a.analysis)}</p>`}
+      ${a.commentary && showDelivery ? `<details><summary>기존 분석</summary><p>${escape(a.analysis)}</p></details>` : ''}
+      <footer>${showDelivery ? `<small>알림 ${escape(deliveryNames[a.delivery_state ?? ''] ?? '이력 없음')}</small>` : ''}
+      ${a.sport === 'swimming' ? ` <a href="/swim-notes/${a.activity_id}">수영 후기</a>` : ''}</footer></article>`;
+  };
   app.get('/dashboard', (req, res) => {
     if (req.signedCookies.coach_owner !== String(store.ownerId)) { res.redirect('/'); return; }
-    const deliveryNames: Record<string, string> = {pending:'전송 대기',sending:'전송 중',sent:'전송 완료',failed:'오류 확인 필요',unknown:'전달 여부 확인 필요',suppressed:'알림 미사용'};
-    const names: Record<string, string> = { swimming: '🏊 수영', running: '🏃 러닝', cycling: '🚴 사이클' };
-    const cards = store.analyses().map(a => `<article><h2>${escape(names[a.sport])} · ${escape(a.activity_name)}</h2>
-      <small>${escape(a.activity_date?.slice(0, 10))} · ${a.distance === null ? '거리 미기록' : a.sport === 'swimming' ? `${Math.round(a.distance)}m` : `${(a.distance / 1000).toFixed(1)}km`}</small>
-      <p>알림: ${escape(deliveryNames[a.delivery_state ?? ''] ?? '이력 없음')}</p><p>${escape(a.analysis)}</p>${a.sport === 'swimming' ? `<a href="/swim-notes/${a.activity_id}">수영 후기</a>` : ''}</article>`).join('');
-    const report = config.reportUrl ? `<a href="${escape(config.reportUrl)}">운동 현황·기록 보기</a>` : '';
-    res.send(page(`<h1>Training Companion</h1><nav><a href="/swim-notes">수영 후기</a> · <a href="/deliveries">알림 상태</a>${report ? ` · ${report}` : ''}</nav><form method="post" action="/logout"><button>로그아웃</button></form>${cards || '<p>아직 분석 기록이 없습니다.</p>'}`));
+    const [latest, ...recent] = store.workoutAnalyses({limit: 200});
+    res.send(page(`<h1>Training Companion</h1>${coachNav('dashboard')}
+      <h2>최근 운동</h2>${latest ? card(latest, true, true) : '<p>아직 분석 기록이 없습니다.</p>'}
+      ${recent.length ? `<h2>이전 분석</h2>${recent.map(a => card(a, false, true)).join('')}` : ''}${logout}`));
+  });
+  app.get(['/workout-commentary', '/workout-commentary/:id'], (req, res) => {
+    if (req.signedCookies.coach_owner !== String(store.ownerId)) {
+      res.redirect(`/login?next=${encodeURIComponent(returnTo(req.path))}`); return;
+    }
+    if (req.params.id) {
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id <= 0) { res.sendStatus(404); return; }
+      const [analysis] = store.workoutAnalyses({id, limit: 1});
+      res.status(analysis ? 200 : 404).send(page(`<h1>운동 해설</h1>${coachNav('commentary')}
+        ${analysis ? card(analysis, true) : '<p>이 운동의 분석은 아직 없습니다.</p>'}${logout}`));
+      return;
+    }
+    const n = Number(req.query.page ?? 1);
+    if (!Number.isSafeInteger(n) || n < 1 || n > Math.floor(Number.MAX_SAFE_INTEGER / 20)) {
+      res.sendStatus(400); return;
+    }
+    const rows = store.workoutAnalyses({onlyCommentary: true, limit: 21, offset: (n - 1) * 20});
+    const pagination = `<nav class="pagination" aria-label="해설 기록 페이지">
+      ${n > 1 ? `<a href="/workout-commentary?page=${n - 1}">이전 페이지</a>` : ''}
+      ${rows.length > 20 ? `<a href="/workout-commentary?page=${n + 1}">다음 페이지</a>` : ''}</nav>`;
+    res.send(page(`<h1>운동 해설</h1>${coachNav('commentary')}
+      ${rows.slice(0, 20).map(a => card(a)).join('') || '<p>이 페이지에 해설이 없습니다.</p>'}${pagination}${logout}`));
   });
   const deliveryCsrf = createHmac('sha256', config.sessionSecret).update(`deliveries:${store.ownerId}`).digest('hex');
   app.get('/deliveries', (req, res) => {

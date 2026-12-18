@@ -28,13 +28,29 @@ node dist/preview.js /private/path/to/coach-outbox
 To compare a single private bundle with the current prompt, use
 `node dist/replay.js PRIVATE_BUNDLE_JSON PRIVATE_RESULT_JSON`.
 This validates the input and saves the prompt. Add `--analyze` to explicitly call
-the configured Claude model using `ANTHROPIC_API_KEY` and `COACH_MODEL`.
+the configured model. Replay saves the provider, model and API token usage
+when available, including cache usage. Pass the settings below as environment
+variables to replay.
 Results contain personal data and belong outside this public repository.
 Replay uses neither the live store nor the notification worker. Existing output
 files are rejected so a saved comparison cannot be overwritten accidentally.
 
+For a commentary comparison, pass `--commentary` and use a private JSON file
+with `sport` (cycling or swimming) and `facts` (2–24 checked text summaries).
+Prepare only the observations needed for that activity. Omit coordinates, raw
+streams, personal identifiers and notes. With `--analyze`, the result saves the
+paragraphs and their citations, or the validation error and token usage.
+The numerical check verifies that each number appears in a cited fact. Review
+whether the text uses each number in the right context before selecting a model.
+This option is available in replay. The worker continues its usual analysis.
+
+
 Daily analysis focuses on relevant observations and compatible comparisons.
-The model selects one or two computed findings using a forced tool schema.
+Both providers use a common JSON schema and the same local evidence validation.
+When swim or cycling section evidence is available, the model selects up to
+three findings. The first finding is set by the app and a precomputed suggestion
+can be selected when available.
+For other activities, the model selects one or two findings.
 The message presents its evidence-referenced interpretation directly. An
 interpretation is required. Available comparisons must contribute to it, while
 a follow-up action and question are optional. References must identify available
@@ -64,6 +80,33 @@ instead of filling missing sensor data. Inferred rests are labeled estimates.
 The prompt does not invent coaching instructions, technique observations,
 symptoms or session intent from lap patterns.
 
+## Workout commentary in the dashboard
+
+The authenticated dashboard shows the latest analyzed workout first. The
+**운동 해설** tab lists saved commentary and its generating model by workout date.
+The report header and recent-workout card link to the authenticated coach when
+`TC_COACH_URL` is set. The report HTML contains no AI commentary text.
+
+To import reviewed replay results into an existing coach DB, prepare a private
+array of objects with `activity_id`, `provider`, `model` and `text`:
+
+```sh
+node dist/importCommentaries.js EXISTING_DB OWNER_ID PRIVATE_MANIFEST_JSON
+```
+
+Use a backup or a stopped worker for this operation. The command accepts only
+activities in the owner's existing analysis history. Repeating it skips entries
+already stored. It does not create analysis jobs or notification deliveries.
+
+The dashboard can collect new commentary independently of Slack. To enable it,
+set `COACH_COMMENTARY_ENABLED=true` and `COACH_COMMENTARY_SINCE=YYYY-MM-DD`
+to the first eligible local workout date. The default commentary provider is
+OpenAI and the default model is GPT-6.2 Sol. You can override those with
+`COACH_COMMENTARY_PROVIDER` and `COACH_COMMENTARY_MODEL`. Use the matching API
+key. The worker reads completed analysis jobs and sends generated observations
+without coordinates, activity names, notes or raw streams. Existing Slack and
+swim diary model settings are separate.
+
 ## Configuration and deployment
 
 Copy `.env.example` to `.env`. Set an explicit owner, cutover date, independent
@@ -73,6 +116,21 @@ Configure `COACH_DATA_DIR` for Compose; `COACH_PORT` defaults to a separate 3004
 so the legacy service can remain on 3003 during verification. `COACH_BIND_IP`
 defaults to loopback; expose the ingest endpoint only through your private
 network or an authenticated TLS proxy.
+
+Set `COACH_PROVIDER` and `COACH_MODEL` together. The active provider's key is
+required when analysis is enabled.
+
+| `COACH_PROVIDER` | Example `COACH_MODEL` | Key |
+| --- | --- | --- |
+| `anthropic` (default) | `claude-sonnet-4-6` (default) or `claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
+| `openai` | `gpt-6.2-sol` | `OPENAI_API_KEY` |
+
+The model must support structured JSON output. The selected provider receives
+both automatic analysis inputs and swim diary reviews when enabled.
+OpenAI requests use the Responses API with `store: false`. Apply configuration
+changes by recreating the coach container (`docker compose up -d coach`).
+The queue and history stay in the same DB. Use a separate output file per
+model when comparing replies with replay.
 
 With these flags off, startup, migration, API ingestion and dashboard viewing
 perform **no model calls or message sending**. When analysis is enabled but

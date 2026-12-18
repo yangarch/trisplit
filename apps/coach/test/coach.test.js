@@ -7,7 +7,8 @@ const Database = require('better-sqlite3');
 const { CoachStore } = require('../dist/store');
 const { createApp } = require('../dist/app');
 const { CoachWorker, sendNotification } = require('../dist/services/worker');
-const { buildPrompt, swimEvidence, renderAnalysis } = require('../dist/services/analysis');
+const { analyze, analyzeSwimReview, buildPrompt, swimEvidence, renderAnalysis } = require('../dist/services/analysis');
+const { modelConfig, createModelRequest } = require('../dist/services/modelProvider');
 const { validateBundle } = require('../dist/types/workout');
 const { automaticSwim, readDiaryHtml, rankSwims, diaryUrl } = require('../dist/services/swimNotes');
 
@@ -26,6 +27,74 @@ function bundle(id = 1000000000001, sport = 'swimming') {
 }
 function memory() { return new CoachStore(':memory:', 42); }
 const sent = () => ({state:'sent',cause:null,httpStatus:200,errorCode:null,retryAfterSeconds:null});
+
+test('Claude and GPT use the same workout schema and can also analyze a swim diary', async () => {
+  const swim = bundle();
+  const findings = JSON.parse(buildPrompt(swim).split('관측 자료 JSON:\n')[1]).findings;
+  const evidenceId = findings[0].id;
+  const structured = JSON.stringify({
+    observations: [evidenceId],
+    interpretation: { text: '기기에 수영 거리 1km가 기록됐습니다.', evidence_ids: [evidenceId] },
+    next_step: null,
+    question: null,
+  });
+  const note = '후반에 오른팔 호흡을 연습했다.';
+  const review = '후기에는 후반에 오른팔 호흡을 연습했다고 적었습니다.';
+  const env = { ANTHROPIC_API_KEY: 'synthetic-anthropic', OPENAI_API_KEY: 'synthetic-openai' };
+  const outputs = [];
+  for (const [provider, model] of [['anthropic', 'claude-sonnet-5-5'], ['openai', 'gpt-6.2-sol']]) {
+    const config = modelConfig({ ...env, COACH_PROVIDER: provider, COACH_MODEL: model });
+    const anthropic = provider === 'anthropic';
+    const calls = [];
+    const request = createModelRequest(config, env, async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push(body);
+      assert.equal(body.model, model);
+      assert.equal(init.redirect, 'error');
+      assert.equal(url, anthropic ? 'https://api.anthropic.com/v1/messages' : 'https://api.openai.com/v1/responses');
+      assert.equal(init.headers['x-api-key'], anthropic ? env.ANTHROPIC_API_KEY : undefined);
+      assert.equal(init.headers.authorization, anthropic ? undefined : 'Bearer ' + env.OPENAI_API_KEY);
+      assert.equal(body.store, anthropic ? undefined : false);
+      const text = calls.length === 1 ? structured : review;
+      return Response.json(anthropic
+        ? { stop_reason: 'end_turn', content: [{ type: 'text', text }],
+          usage: { input_tokens: 101, output_tokens: 11, cache_read_input_tokens: 10 } }
+        : { status: 'completed', output: [{ type: 'message', status: 'completed',
+          content: [{ type: 'output_text', text }] }],
+          usage: { input_tokens: 111, output_tokens: 11, input_tokens_details: { cached_tokens: 10 } } });
+    });
+    outputs.push(await analyze(swim, request));
+    assert.equal(await analyzeSwimReview(swim.activity, note, swim, request), review);
+    const [workout, diary] = calls;
+    const format = anthropic ? workout.output_config.format : workout.text.format;
+    assert.ok(format.schema.properties.observations.items.enum.includes(evidenceId));
+    assert.equal(workout.tools, undefined);
+    assert.match(anthropic ? diary.messages[0].content : diary.input, /오른팔 호흡을 연습했다/);
+    assert.equal(diary.output_config ?? diary.text, undefined);
+  }
+  assert.deepEqual(outputs[0], outputs[1]);
+  assert.match(outputs[0].text, /수영 거리 1km/);
+  assert.deepEqual(outputs[0].usage, {
+    input_tokens: 111, output_tokens: 11, cached_input_tokens: 10, cache_creation_input_tokens: 0,
+  });
+});
+
+test('invalid provider settings, incomplete results and evidence invented by either model fail', async () => {
+  assert.deepEqual(modelConfig({}), { provider: 'anthropic', model: 'claude-sonnet-4-6' });
+  assert.throws(() => modelConfig({ COACH_PROVIDER: 'unknown' }), /Invalid COACH_PROVIDER/);
+  assert.throws(() => modelConfig({ COACH_PROVIDER: 'openai' }), /Missing COACH_MODEL/);
+  assert.throws(() => modelConfig({ COACH_PROVIDER: 'openai', COACH_MODEL: 'claude-sonnet-4-6' }), /does not match/);
+  const openai = modelConfig({ COACH_PROVIDER: 'openai', COACH_MODEL: 'gpt-6.2-sol' });
+  assert.throws(() => createModelRequest(openai, { ANTHROPIC_API_KEY: 'synthetic' }), /Missing OPENAI_API_KEY/);
+  const env = { OPENAI_API_KEY: 'synthetic' };
+  const incomplete = createModelRequest(openai, env, async () => Response.json({
+    status: 'incomplete', output: [{ type: 'message', content: [{ type: 'output_text', text: '일부 응답' }] }],
+  }));
+  await assert.rejects(analyze(bundle(), incomplete), /Incomplete analysis/);
+  await assert.rejects(analyze(bundle(), async () => ({
+    text: JSON.stringify({ observations: ['invented'], interpretation: null, next_step: null, question: null }),
+  })), /Invalid structured observations/);
+});
 
 test('all three sports accept the shared contract; GPS and future context are rejected', () => {
   for (const sport of ['swimming','running','cycling']) validateBundle(bundle(1,sport));
@@ -325,6 +394,27 @@ test('API authentication, cutover, signed sessions and HTML escaping protect pri
     assert.equal(login.status,302);const cookie=login.headers.get('set-cookie').split(';')[0];
     const html=await (await fetch(url+'/dashboard',{headers:{Cookie:cookie}})).text();
     assert.ok(html.includes('&lt;script&gt;secret()&lt;/script&gt;'));assert.ok(!html.includes('<script>secret()'));
+    assert.equal((await fetch(url+'/workout-commentary/1',{redirect:'manual'})).headers.get('location'),
+      '/login?next=%2Fworkout-commentary%2F1');
+    const afterLogin = await fetch(url+'/login',{method:'POST',redirect:'manual',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({token:key,next:'/workout-commentary/1'})});
+    assert.equal(afterLogin.headers.get('location'),'/workout-commentary/1');
+    assert.equal(store.saveCommentary(1,'openai','gpt-6.2-sol','<script>commentary()</script>'),true);
+    const latest=bundle(10,'cycling'); latest.activity.start_date_local='2026-02-04T07:00:00';
+    store.enqueue(latest); store.save(store.nextJob(),'Latest workout summary',false);
+    const main=await (await fetch(url+'/dashboard',{headers:{Cookie:cookie}})).text();
+    assert.match(main,/Latest workout summary/);
+    assert.match(main,/&lt;script&gt;commentary/);
+    assert.ok(main.indexOf('Latest workout summary') < main.indexOf('&lt;script&gt;commentary()'));
+    for (const route of ['/workout-commentary','/workout-commentary/1']) {
+      const response=await fetch(url+route,{headers:{Cookie:cookie}});
+      assert.equal(response.status,200);
+      const body=await response.text();
+      assert.match(body,/GPT-6.2 Sol/);
+      assert.match(body,/&lt;script&gt;commentary\(\)/);
+      assert.doesNotMatch(body,/<script>commentary\(\)|Latest workout summary/);
+    }
     const tampered=cookie.replace('42','99');assert.equal((await fetch(url+'/dashboard',{headers:{Cookie:tampered},redirect:'manual'})).status,302);
     assert.equal((await fetch(url+'/api/retry/delivery/1',{method:'POST',headers:auth,body:'{}'})).status,400);
 
@@ -365,7 +455,7 @@ test('API authentication, cutover, signed sessions and HTML escaping protect pri
     assert.match(ambiguous,/다른 후기 연결됨/);
     assert.match(ambiguous,/\/9\/link/);
     assert.equal(store.swimNote(9),undefined);
-    assert.equal(store.analyses().length,1);
+    assert.deepEqual(store.analyses().map(a=>a.activity_id),[10,1]);
   } finally {await new Promise(r=>server.close(r));store.close();}
 });
 

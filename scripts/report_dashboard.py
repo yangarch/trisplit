@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, timedelta
 from html import escape
+from urllib.parse import urlsplit, urlunsplit
 
 SPORTS = {'cycling': '사이클', 'swimming': '수영', 'running': '러닝'}
 
@@ -234,7 +235,39 @@ def context(data, fitness, knee, today):
             + ''.join(f'<li>{escape(n)}</li>' for n in notes) + '</ul></details></section>')
 
 
-def render(activities, fitness, knee, today):
+def coach_commentary_url(coach_url, activity_id=None):
+    if not coach_url:
+        return None
+    parsed = urlsplit(coach_url)
+    if parsed.scheme not in ("https", "http") or not parsed.hostname:
+        return None
+    path = "/workout-commentary"
+    if activity_id is not None:
+        aid = str(activity_id)
+        if not aid.isdecimal():
+            return None
+        path += "/" + aid
+    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+
+def latest_workout(data, coach_url):
+    if not data['rows']:
+        return ''
+    r = max(data['rows'], key=lambda item: (
+        day(item['start_date_key']), str(item.get('start_ts_utc') or ''),
+        int(item.get('activity_id') or 0)))
+    km = r.get('distance_km')
+    distance_text = '거리 미기록' if km is None else (f'{km*1000:,.0f}m' if r['sport']=='swimming' else f'{km:,.1f}km')
+    href = coach_commentary_url(coach_url, r.get('activity_id'))
+    link = f'<p><a class="text-link" href="{escape(href, quote=True)}">이 운동의 해설 보기</a></p>' if href else ''
+    return ('<section aria-labelledby="latest-title"><h2 id="latest-title">가장 최근 운동</h2>'
+            '<div class="activity"><span class="sport-label">' + SPORTS[r['sport']] + '</span>'
+            f'<h3>{escape(r.get("name") or "이름 없는 운동")}</h3>'
+            f'<p>{day(r["start_date_key"]).isoformat()} · {distance_text} · 전체 {duration(r.get("elapsed_time"))}</p>'
+            f'<p class="muted">{activity_metric(r)}</p>{link}</div></section>')
+
+
+def render(activities, fitness, knee, today, coach_url=None):
     data = summarize(activities, today)
-    return ''.join([comparison(data), trend(data), sport_context(data), recent_activities(data),
-                    context(data, fitness, knee, today)])
+    return ''.join([latest_workout(data, coach_url), comparison(data), trend(data), sport_context(data),
+                    recent_activities(data), context(data, fitness, knee, today)])

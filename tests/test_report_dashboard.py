@@ -84,6 +84,14 @@ class DashboardTests(unittest.TestCase):
             self.assertNotIn('휴식 제외',metric)
         self.assertEqual(report.activity_metric({**swim,'moving_time':None}),'페이스 미기록')
 
+    def test_latest_workout_uses_activity_time_and_links_into_the_private_coach(self):
+        latest={**activity(), 'activity_id':2, 'name':'Newest ride'}
+        earlier={**activity(1), 'activity_id':1, 'name':'Older ride'}
+        body=report.render([latest,earlier],[],None,TODAY,'https://coach.example/dashboard')
+        self.assertLess(body.index('Newest ride'),body.index('최근 7일의 변화'))
+        self.assertIn('https://coach.example/workout-commentary/2',body)
+        self.assertNotIn('workout-commentary/1',body)
+
     def test_public_html_escapes_names_and_keeps_today_warning_and_history_links(self):
         row={**activity(),'name':'<script>alert("x")</script>'}
         body=report.render([row],[],{'ride_date':date(2026,9,12)},TODAY)

@@ -12,6 +12,10 @@ export interface Analysis {
   activity_id: number; athlete_id: number; sport: string; activity_name: string;
   activity_date: string; distance: number | null; analysis: string; delivery_state: string | null;
 }
+export interface WorkoutCommentary {
+  activity_id: number; athlete_id: number; provider: string; model: string; text: string; created_at: string;
+}
+export type AnalysisWithCommentary = Analysis & { commentary: string | null; commentary_model: string | null };
 export interface SwimRecord {
   activity_id: number; start_local: string; distance: number | null; moving_time: number | null;
 }
@@ -30,7 +34,7 @@ interface DeliveryDiagnosticRow {
 /** Open a COPY of the legacy DB. Existing tables are retained for rollback. */
 export class CoachStore {
   readonly db: Database.Database;
-  constructor(filename: string, readonly ownerId: number) {
+  constructor(filename: string, readonly ownerId: number, { recover = true } = {}) {
     if (filename !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
     this.db = new Database(filename);
     this.db.pragma('journal_mode = WAL');
@@ -41,6 +45,17 @@ export class CoachStore {
           activity_id INTEGER PRIMARY KEY, athlete_id INTEGER NOT NULL, sport TEXT NOT NULL,
           activity_name TEXT, activity_date TEXT, distance REAL, analysis TEXT NOT NULL,
           processed_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS workout_commentaries (
+          athlete_id INTEGER NOT NULL, activity_id INTEGER NOT NULL,
+          provider TEXT NOT NULL, model TEXT NOT NULL, text TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (athlete_id,activity_id)
+        );
+        CREATE TABLE IF NOT EXISTS workout_commentary_failures (
+          athlete_id INTEGER NOT NULL, activity_id INTEGER NOT NULL,
+          attempts INTEGER NOT NULL, retry_at INTEGER NOT NULL,
+          PRIMARY KEY (athlete_id,activity_id)
         );
         CREATE TABLE IF NOT EXISTS coach_jobs (
           activity_id INTEGER PRIMARY KEY, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
@@ -80,6 +95,7 @@ export class CoachStore {
           next_attempt INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (athlete_id, activity_id)
         );
       `);
+      if (!recover) return;
       if (this.hasTable('swim_analyses')) {
         this.db.exec(`INSERT OR IGNORE INTO activity_analyses
           (activity_id, athlete_id, sport, activity_name, activity_date, distance, analysis, processed_at)
@@ -226,6 +242,43 @@ export class CoachStore {
       LEFT JOIN coach_deliveries d USING(activity_id) WHERE athlete_id=? ORDER BY activity_date DESC, activity_id DESC LIMIT 200`)
       .all(this.ownerId) as Analysis[];
   }
+  saveCommentary(id: number, provider: string, model: string, text: string): boolean {
+    if (!['openai', 'anthropic'].includes(provider) || !/^[a-z0-9_.-]{1,100}$/.test(model)
+        || typeof text !== 'string' || !text.trim() || text.length > 1000) {
+      throw new Error('Invalid workout commentary');
+    }
+    return this.db.prepare(`INSERT OR IGNORE INTO workout_commentaries (athlete_id,activity_id,provider,model,text)
+      SELECT athlete_id,activity_id,?,?,? FROM activity_analyses WHERE athlete_id=? AND activity_id=?`)
+      .run(provider, model, text.trim(), this.ownerId, id).changes === 1;
+  }
+
+  nextCommentary(since: string, now = Date.now()): Job | undefined {
+    return this.db.prepare(`SELECT j.activity_id,j.payload,j.state,coalesce(f.attempts,0) AS attempts
+      FROM activity_analyses a JOIN coach_jobs j USING(activity_id)
+      LEFT JOIN workout_commentaries c ON c.athlete_id=a.athlete_id AND c.activity_id=a.activity_id
+      LEFT JOIN workout_commentary_failures f ON f.athlete_id=a.athlete_id AND f.activity_id=a.activity_id
+      WHERE a.athlete_id=? AND a.activity_date>=? AND j.state='complete' AND c.activity_id IS NULL
+        AND coalesce(f.attempts,0)<3 AND coalesce(f.retry_at,0)<=?
+      ORDER BY a.activity_date DESC,a.activity_id DESC LIMIT 1`).get(this.ownerId, since, now) as Job | undefined;
+  }
+
+  failCommentary(id: number, now = Date.now()): void {
+    this.db.prepare(`INSERT INTO workout_commentary_failures VALUES (?,?,1,?)
+      ON CONFLICT(athlete_id,activity_id) DO UPDATE SET attempts=attempts+1,retry_at=excluded.retry_at`)
+      .run(this.ownerId, id, now + 15 * 60000);
+  }
+
+  workoutAnalyses(options: { onlyCommentary?: boolean; id?: number; limit: number; offset?: number }): AnalysisWithCommentary[] {
+    return this.db.prepare(`SELECT a.*,d.state AS delivery_state,c.text AS commentary,c.model AS commentary_model
+      FROM activity_analyses a LEFT JOIN coach_deliveries d USING(activity_id)
+      LEFT JOIN workout_commentaries c ON c.athlete_id=a.athlete_id AND c.activity_id=a.activity_id
+      WHERE a.athlete_id=@owner AND (@id IS NULL OR a.activity_id=@id)
+        AND (@onlyCommentary=0 OR c.activity_id IS NOT NULL)
+      ORDER BY a.activity_date DESC,a.activity_id DESC LIMIT @limit OFFSET @offset`)
+      .all({owner: this.ownerId, id: options.id ?? null, onlyCommentary: Number(!!options.onlyCommentary),
+        limit: options.limit, offset: options.offset ?? 0}) as AnalysisWithCommentary[];
+  }
+
   saveSwimCatalog(records: SwimRecord[]): void {
     const upsert = this.db.prepare(`INSERT INTO swim_catalog VALUES (?,?,?,?,?)
       ON CONFLICT(athlete_id,activity_id) DO UPDATE SET

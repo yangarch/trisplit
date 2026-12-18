@@ -147,7 +147,8 @@ COACH_INGEST_TOKEN=YOUR_PRIVATE_TOKEN
 
 `COACH_OUTBOX` is configured by Compose under `$TC_ROOT/reports/coach-outbox`.
 Set `TC_COACH_URL` to the browser-facing authenticated dashboard URL to add
-an “운동 분석” tab to both existing report pages; the app links back through
+the “운동 분석” and “운동 해설” tabs to the report. The latest workout card
+links to the corresponding authenticated coach page. The app links back through
 `COACH_REPORT_URL`. Neither URL should include credentials.
 The standalone exporter refuses the code directory and served `reports/web`.
 For an explicit offline-quality check, run the exporter only after successful

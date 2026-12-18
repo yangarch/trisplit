@@ -1,5 +1,5 @@
 import { cyclingSectionFindings } from './cyclingSectionEvidence';
-import Anthropic from '@anthropic-ai/sdk';
+import type { ModelRequest } from './modelProvider';
 import { HISTORY_WEEK_MS, wallTimeMs, WorkoutBundle } from '../types/workout';
 import { lapsFromStreams } from './swimMetrics';
 import type { SwimRecord } from '../store';
@@ -103,7 +103,7 @@ function comparableSessions(bundle: WorkoutBundle) {
         : a.sport === 'swimming' ? 'same_pool_and_recorded_time_basis; menus_unconfirmed' : 'similar_session_summary' }));
 }
 
-function nearbyRide(bundle: WorkoutBundle, r: WorkoutBundle['recent'][number]): boolean {
+export function nearbyRide(bundle: WorkoutBundle, r: WorkoutBundle['recent'][number]): boolean {
   const a = bundle.activity;
   if (a.type !== 'VirtualRide' || r.type !== a.type || !a.device_name || r.device_name !== a.device_name
     || !a.is_indoor || !r.is_indoor || r.elapsed_time == null) return false;
@@ -189,7 +189,7 @@ function swimContextFindings(bundle: WorkoutBundle): Finding[] {
   return findings;
 }
 
-function recordedFindings(bundle: WorkoutBundle): Finding[] {
+export function recordedFindings(bundle: WorkoutBundle): Finding[] {
   if (bundle.cycling_sections) return cyclingSectionFindings(bundle);
   const { activity: a, metrics } = bundle;
   const findings: Finding[] = [];
@@ -249,7 +249,7 @@ function recordedFindings(bundle: WorkoutBundle): Finding[] {
 export function buildPrompt(bundle: WorkoutBundle): string {
   if (bundle.swim_sections || bundle.cycling_sections) return buildSectionPrompt(bundle);
   return `당신은 Training Companion의 운동 기록 분석 도우미입니다. 사용자가 오늘 운동이 평소와 어떻게 달랐고 다음 판단에 어떤 의미가 있는지 이해할 수 있는 한국어 분석을 작성하세요.
-submit_analysis 도구의 observations에는 핵심 관측 id를 1~2개 선택하세요. interpretation의 text에는 2~4문장으로 관측 사이의 관계와 과거 맥락을 해석하고, 근거로 사용한 findings의 id를 evidence_ids에 넣으세요. 비교·평소 범위가 제공되면 해석에서 반드시 활용하세요. 숫자는 findings에 제시된 계산 결과를 사용하세요. 같은 수치를 단위 변환하거나 반올림해 표현할 때는 '약'을 사용하세요.
+JSON 응답의 observations에는 핵심 관측 id를 1~2개 선택하세요. interpretation의 text에는 2~4문장으로 관측 사이의 관계와 과거 맥락을 해석하고, 근거로 사용한 findings의 id를 evidence_ids에 넣으세요. 비교·평소 범위가 제공되면 해석에서 반드시 활용하세요. 숫자는 findings에 제시된 계산 결과를 사용하세요. 같은 수치를 단위 변환하거나 반올림해 표현할 때는 '약'을 사용하세요.
 next_step과 question은 필요할 때만 text와 evidence_ids로 작성하고 없으면 null로 두세요. 사용자는 이미 운동 후기를 쓰고 있으므로 일반적인 메모·기록 요청을 반복하지 마세요. 해석은 사용자에게 분석을 설명하는 필수 본문입니다. 관측 문장을 그대로 다시 쓰거나 질문만으로 끝내지 마세요. 전체는 핵심 관측과 해석을 포함한 4~7문장 정도로 작성하되 같은 뜻을 반복하지 마세요.
 
 규칙:
@@ -273,7 +273,7 @@ next_step과 question은 필요할 때만 text와 evidence_ids로 작성하고 �
 - primary=true인 구간 근거는 시스템이 첫 문단에 그대로 표시합니다. interpretation은 그 id를 반드시 evidence_ids에 넣고, 수치를 되풀이하기보다 그 구간과 보조 구간의 관계를 2~3문장으로 설명하세요. 전체 거리·기기 이동 시간이나 주간 운동량 설명으로 시작하지 마세요. 구간 심박 차이만으로 부하가 낮았다/높았다거나 가볍게 했다고 판단하지 마세요. 반복 랩은 첫/마지막과 중간 값을 함께 확인하고, 일부 값만 골라 후반으로 갈수록 느려졌다고 표현하지 마세요. 조언·질문은 일반적인 다음 기록 요청이나 메뉴 확인을 반복하지 말고, 이 구간 판단에 꼭 필요한 한 가지가 있을 때만 작성하세요.
 - 수영의 거리·전체 시간·기기 이동 시간·랩 합산 구간의 변화는 각각 같은 계산 기준으로 설명하세요. swim_moving_comparison은 '기기 이동 시간'으로 명시하세요. 휴식 비중과 가장 긴 휴식은 운동 구성에 대한 정보입니다. 메뉴가 없으면 기술 훈련·회복 목적·실력 변화로 확정하지 마세요. 예를 들어 거리가 줄고 기기 이동 시간이 더 크게 줄었다면 세션 규모·메뉴 구성의 변화 가능성을 설명할 수 있습니다. 주어진 사실에서 얻을 수 있는 의미를 먼저 설명하고 부족한 정보는 해당 판단에 필요한 만큼만 언급하세요.
 - 근거가 충분할 때만 후속 행동 하나를 제안하세요. '다음에 심박을 관찰하세요', '조건을 기록하세요'처럼 확인 작업을 막연히 사용자에게 넘기지 마세요. 중요한 해석에 꼭 필요한 체감·목적이 빠졌을 때는 답하기 쉬운 질문 하나만 할 수 있습니다. 구체적인 근거가 없으면 조언 없이 끝내세요. 진단·자동 존 변경·처방은 하지 마세요.
-- 도구의 각 필드에는 제목·목록·마크다운 없이 본문만 넣으세요.
+- 응답의 각 필드에는 제목·목록·마크다운 없이 본문만 넣으세요.
 
 관측 자료 JSON:
 ${JSON.stringify(workoutEvidence(bundle))}`;
@@ -281,7 +281,7 @@ ${JSON.stringify(workoutEvidence(bundle))}`;
 
 function buildSectionPrompt(bundle: WorkoutBundle): string {
   return `당신은 Training Companion의 운동 구간 분석 도우미입니다.
-submit_analysis의 observations에 primary id와 중요한 다른 구간 id를 골라 총 1~3개를 선택하세요.
+JSON 응답의 observations에 primary id와 중요한 다른 구간 id를 골라 총 1~3개를 선택하세요.
 선택한 findings의 계산 문장은 그대로 표시됩니다. interpretation은 null입니다. 관측만으로 충분하면 거기서 마치세요.
 primary는 시스템이 자동으로 첫 문장에 표시합니다. next_step은 recommendation=true인 후보의 recommendation_id만 선택할 수 있고, 후보가 없거나 필요 없으면 null입니다. 조언 본문을 새로 쓰지 마세요.
 '전체 평균만으로 드러나지 않는다', '함께 봐야 하는 세션', '휴식으로 처리하지 않는다' 같은 분석 방법/처리 방침/유용성 설명이나 반복 맺음말을 붙이지 마세요.
@@ -298,8 +298,18 @@ question은 기본 null입니다. 이미 후기를 쓰는 사용자에게 일반
 ${JSON.stringify(workoutEvidence(bundle))}`;
 }
 
-export async function analyze(bundle: WorkoutBundle, apiKey: string, model: string): Promise<string> {
-  return requestAnalysis(buildPrompt(bundle), apiKey, model, recordedFindings(bundle));
+export async function analyze(bundle: WorkoutBundle, request: ModelRequest) {
+  const findings = recordedFindings(bundle);
+  const sectionMode = hasSectionFindings(findings);
+  const result = await request(buildPrompt(bundle), analysisSchema(findings, sectionMode));
+  let structured: unknown;
+  try { structured = JSON.parse(result.text); }
+  catch { throw new Error('Invalid structured analysis'); }
+  if (sectionMode
+    && (!structured || (structured as { interpretation?: unknown }).interpretation !== null)) {
+    throw new Error('Invalid structured analysis');
+  }
+  return { text: renderAnalysis(structured, findings), usage: result.usage };
 }
 
 export function buildSwimReviewPrompt(record: SwimRecord, note: string, bundle?: WorkoutBundle): string {
@@ -318,51 +328,39 @@ export function buildSwimReviewPrompt(record: SwimRecord, note: string, bundle?:
 ${JSON.stringify({workout:evidence, athlete_diary:note})}`;
 }
 
-export function analyzeSwimReview(record: SwimRecord, note: string, bundle: WorkoutBundle | undefined,
-  apiKey: string, model: string): Promise<string> {
-  return requestAnalysis(buildSwimReviewPrompt(record, note, bundle), apiKey, model);
+export async function analyzeSwimReview(record: SwimRecord, note: string, bundle: WorkoutBundle | undefined,
+  request: ModelRequest): Promise<string> {
+  const result = await request(buildSwimReviewPrompt(record, note, bundle));
+  return result.text;
 }
 
-async function requestAnalysis(prompt: string, apiKey: string, model: string, findings?: Finding[]): Promise<string> {
-  const sectionMode = findings?.some(f => /^(swim|cycling)_section_/.test(f.id)) ?? false;
-  const recommendations = findings?.filter(f=>f.recommendation) ?? [];
-  const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 60000 });
-  const response = await client.messages.create({
-    model, max_tokens: findings ? 1400 : 800, messages: [{ role: 'user', content: prompt }],
-    ...(findings ? {
-      tools: [{ name: 'submit_analysis', description: '짧고 근거 있는 운동 알림을 저장합니다.',
-        input_schema: { type: 'object' as const, additionalProperties: false,
-          properties: {
-            observations: { type: 'array', minItems: 1, maxItems: sectionMode ? 3 : 2, uniqueItems: true,
-              items: { type: 'string', enum: findings.filter(f=>!f.recommendation && (!sectionMode || /^(swim|cycling)_section_/.test(f.id))).map(f => f.id) } },
-            interpretation: sectionMode ? { type: 'null' } : { type: 'object', additionalProperties: false,
-              properties: { text: { type: 'string', maxLength: 480 }, evidence_ids: {
-                type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: findings.map(f => f.id) } } },
-              required: ['text', 'evidence_ids'] },
-            next_step: sectionMode ? (recommendations.length ? {
-              type:['object','null'],additionalProperties:false,
-              properties:{recommendation_id:{type:'string',enum:recommendations.map(f=>f.id)}},
-              required:['recommendation_id'] } : {type:'null'}) : { type: ['object', 'null'], additionalProperties: false,
-              properties: { text: { type: 'string', maxLength: 160 }, evidence_ids: {
-                type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: findings.map(f => f.id) } } },
-              required: ['text', 'evidence_ids'] },
-            question: sectionMode ? {type:'null'} : { type: ['object', 'null'], additionalProperties: false,
-              properties: { text: { type: 'string', maxLength: 140 }, evidence_ids: {
-                type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: findings.map(f => f.id) } } },
-              required: ['text', 'evidence_ids'] },
-          }, required: ['observations', 'interpretation', 'next_step', 'question'] } }],
-      tool_choice: { type: 'tool' as const, name: 'submit_analysis' },
-    } : {}),
+function hasSectionFindings(findings: Finding[]): boolean {
+  return findings.some(f => /^(swim|cycling)_section_/.test(f.id));
+}
+
+function analysisSchema(findings: Finding[], sectionMode: boolean) {
+  const recommendations = findings.filter(f => f.recommendation).map(f => f.id);
+  const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] });
+  const object = (properties: Record<string, unknown>) =>
+    ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
+  const grounded = (maxLength: number) => object({
+    text: { type: 'string', description: `최대 ${maxLength}자` },
+    evidence_ids: { type: 'array', minItems: 1, items: { type: 'string', enum: findings.map(f => f.id) } },
   });
-  if (response.stop_reason === 'max_tokens') throw new Error('Incomplete analysis');
-  if (findings) {
-    const tool = response.content.find(c => c.type === 'tool_use' && c.name === 'submit_analysis');
-    if (!tool || tool.type !== 'tool_use') throw new Error('Missing structured analysis');
-    return renderAnalysis(tool.input, findings);
-  }
-  const text = response.content.filter(c => c.type === 'text').map(c => c.type === 'text' ? c.text : '').join('\n').trim();
-  if (!text) throw new Error('Incomplete analysis');
-  return text;
+  // The two APIs support different schema constraints. renderAnalysis checks
+  // length, uniqueness, and relationships between evidence IDs for both.
+  return object({
+    observations: {
+      type: 'array', minItems: 1,
+      items: { type: 'string', enum: findings.filter(f => !f.recommendation
+        && (!sectionMode || /^(swim|cycling)_section_/.test(f.id))).map(f => f.id) },
+    },
+    interpretation: sectionMode ? { type: 'null' } : grounded(480),
+    next_step: sectionMode
+      ? (recommendations.length ? nullable(object({ recommendation_id: { type: 'string', enum: recommendations } })) : { type: 'null' })
+      : nullable(grounded(160)),
+    question: sectionMode ? { type: 'null' } : nullable(grounded(140)),
+  });
 }
 
 function groundedText(input: unknown, findings: Finding[], maxLength: number): {text: string; evidence_ids: string[]} {
@@ -381,7 +379,7 @@ function groundedText(input: unknown, findings: Finding[], maxLength: number): {
 export function renderAnalysis(input: unknown, findings: Finding[]): string {
   if (!input || typeof input !== 'object') throw new Error('Invalid structured analysis');
   const value = input as { observations: unknown; interpretation: unknown; next_step: unknown; question: unknown };
-  const sectionMode = findings.some(f => /^(swim|cycling)_section_/.test(f.id));
+  const sectionMode = hasSectionFindings(findings);
   if (Object.keys(value).some(k => !['observations', 'interpretation', 'next_step', 'question'].includes(k))
     || !Array.isArray(value.observations) || value.observations.length < 1 || value.observations.length > (sectionMode ? 3 : 2)
     || new Set(value.observations).size !== value.observations.length
